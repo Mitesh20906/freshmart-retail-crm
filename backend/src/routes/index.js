@@ -1,0 +1,52 @@
+const express = require('express');
+const prisma = require('../config/prisma');
+const authRoutes = require('./auth.routes');
+const userRoutes = require('./user.routes');
+
+const router = express.Router();
+
+// Phase 1 health check endpoint (preserved)
+router.get('/health', (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'Retail CRM backend is healthy',
+    data: {
+      status: 'ok',
+      service: 'retail-crm-backend',
+      environment: process.env.NODE_ENV || 'development',
+      timestamp: new Date().toISOString(),
+    },
+  });
+});
+
+// Phase 2 database connectivity health check endpoint (preserved)
+router.get('/health/db', async (req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.status(200).json({
+      success: true,
+      message: 'Database connection is healthy',
+      data: {
+        status: 'ok',
+        database: 'connected',
+        timestamp: new Date().toISOString(),
+      },
+    });
+  } catch (error) {
+    res.status(503).json({
+      success: false,
+      message: 'Database connection is unavailable',
+      data: {
+        status: 'error',
+        database: 'disconnected',
+        timestamp: new Date().toISOString(),
+      },
+    });
+  }
+});
+
+// Phase 3 authentication and Admin staff management routes
+router.use('/auth', authRoutes);
+router.use('/users', userRoutes);
+
+module.exports = router;

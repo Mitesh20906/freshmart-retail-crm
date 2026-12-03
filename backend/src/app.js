@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
-const prisma = require('./config/prisma');
+const apiRoutes = require('./routes');
+const { errorHandler } = require('./middleware/error.middleware');
 
 const app = express();
 
@@ -16,46 +17,7 @@ app.use(
 
 app.use(express.json());
 
-// Phase 1 health check endpoint (preserved)
-app.get('/api/health', (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'Retail CRM backend is healthy',
-    data: {
-      status: 'ok',
-      service: 'retail-crm-backend',
-      environment: process.env.NODE_ENV || 'development',
-      timestamp: new Date().toISOString(),
-    },
-  });
-});
-
-// Phase 2 database connectivity health check endpoint
-app.get('/api/health/db', async (req, res) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    res.status(200).json({
-      success: true,
-      message: 'Database connection is healthy',
-      data: {
-        status: 'ok',
-        database: 'connected',
-        timestamp: new Date().toISOString(),
-      },
-    });
-  } catch (error) {
-    // Do not log or return connection strings, credentials, or internal DB details
-    res.status(503).json({
-      success: false,
-      message: 'Database connection is unavailable',
-      data: {
-        status: 'error',
-        database: 'disconnected',
-        timestamp: new Date().toISOString(),
-      },
-    });
-  }
-});
+app.use('/api', apiRoutes);
 
 // 404 handler for unknown routes
 app.use((req, res) => {
@@ -65,12 +27,6 @@ app.use((req, res) => {
   });
 });
 
-// Basic centralized error handler
-app.use((err, req, res, next) => {
-  res.status(err.statusCode || 500).json({
-    success: false,
-    message: err.message || 'Internal server error',
-  });
-});
+app.use(errorHandler);
 
 module.exports = app;

@@ -1,9 +1,10 @@
 require('dotenv').config();
 
+const { validateEnv } = require('./config/env');
 const app = require('./app');
 
-const PORT = Number(process.env.PORT) || 5000;
+const env = validateEnv();
 
-app.listen(PORT, () => {
-  console.log(`Retail CRM Backend listening on http://localhost:${PORT}`);
+app.listen(env.port, () => {
+  console.log(`Retail CRM Backend listening on http://localhost:${env.port}`);
 });
