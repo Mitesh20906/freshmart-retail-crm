@@ -382,22 +382,120 @@ async function updateLead(leadId, updates, actor) {
 }
 
 async function assignLead(leadId, assignedToId) {
-  const existing = await prisma.lead.findUnique({
+  return prisma.$transaction(async (tx) => {
+    const lockedRows = await tx.$queryRaw`
+      SELECT id
+      FROM "leads"
+      WHERE id = ${leadId}
+      FOR UPDATE
+    `;
+
+    if (!lockedRows[0]) {
+      throw new AppError('Lead not found.', 404);
+    }
+
+    const validAssigneeId = await validateEligibleAssignee(tx, assignedToId);
+
+    return tx.lead.update({
+      where: { id: leadId },
+      data: { assignedToId: validAssigneeId },
+      include: LEAD_DETAIL_INCLUDE,
+    });
+  });
+}
+
+async function updateLeadStage(leadId, { stage, note = null }, actor) {
+  return prisma.$transaction(async (tx) => {
+    const lockedRows = await tx.$queryRaw`
+      SELECT id, current_stage AS "currentStage", assigned_to_id AS "assignedToId"
+      FROM "leads"
+      WHERE id = ${leadId}
+      FOR UPDATE
+    `;
+    const existing = lockedRows[0];
+
+    if (!existing) {
+      throw new AppError('Lead not found.', 404);
+    }
+
+    if (actor.role === 'SALES_STAFF' && existing.assignedToId !== actor.id) {
+      throw new AppError(
+        'Forbidden: you do not have access to update this lead stage.',
+        403
+      );
+    }
+
+    if (existing.currentStage === stage) {
+      throw new AppError(
+        `Lead is already in the "${stage}" pipeline stage.`,
+        400
+      );
+    }
+
+    await tx.lead.update({
+      where: { id: leadId },
+      data: { currentStage: stage },
+    });
+
+    const historyEntry = await tx.leadStageHistory.create({
+      data: {
+        leadId,
+        fromStage: existing.currentStage,
+        toStage: stage,
+        changedById: actor.id,
+        note,
+      },
+      include: {
+        changedBy: { select: USER_SUMMARY_SELECT },
+      },
+    });
+
+    const lead = await tx.lead.findUnique({
+      where: { id: leadId },
+      include: LEAD_DETAIL_INCLUDE,
+    });
+
+    return {
+      lead,
+      historyEntry,
+    };
+  });
+}
+
+async function getLeadHistory(leadId, actor) {
+  const lead = await prisma.lead.findUnique({
     where: { id: leadId },
-    select: { id: true },
+    select: {
+      id: true,
+      currentStage: true,
+      assignedToId: true,
+    },
   });
 
-  if (!existing) {
+  if (!lead) {
     throw new AppError('Lead not found.', 404);
   }
 
-  const validAssigneeId = await validateEligibleAssignee(prisma, assignedToId);
+  if (actor.role === 'SALES_STAFF' && lead.assignedToId !== actor.id) {
+    throw new AppError(
+      'Forbidden: you do not have access to this lead history.',
+      403
+    );
+  }
 
-  return prisma.lead.update({
-    where: { id: leadId },
-    data: { assignedToId: validAssigneeId },
-    include: LEAD_DETAIL_INCLUDE,
+  const history = await prisma.leadStageHistory.findMany({
+    where: { leadId },
+    orderBy: [{ changedAt: 'asc' }, { id: 'asc' }],
+    include: {
+      changedBy: { select: USER_SUMMARY_SELECT },
+    },
   });
+
+  return {
+    leadId: lead.id,
+    currentStage: lead.currentStage,
+    history,
+  };
 }
 
 module.exports = {
@@ -406,4 +504,6 @@ module.exports = {
   getLeadById,
   updateLead,
   assignLead,
+  updateLeadStage,
+  getLeadHistory,
 };

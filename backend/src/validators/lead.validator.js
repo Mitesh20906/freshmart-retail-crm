@@ -109,6 +109,17 @@ const assignLeadSchema = z.object({
     .nullable(),
 });
 
+const updateLeadStageSchema = z.object({
+  stage: pipelineStageEnum,
+  note: z
+    .union([z.string().trim().max(500, 'Note must not exceed 500 characters.'), z.null()])
+    .optional()
+    .transform((val) => {
+      if (val === undefined || val === null || val === '') return null;
+      return val;
+    }),
+});
+
 module.exports = {
   leadSourceEnum,
   pipelineStageEnum,
@@ -118,4 +129,5 @@ module.exports = {
   listLeadsQuerySchema,
   updateLeadSchema,
   assignLeadSchema,
+  updateLeadStageSchema,
 };

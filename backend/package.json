@@ -4,7 +4,7 @@
   "description": "Stage 1 CRM Backend API for a neighbourhood supermarket chain",
   "main": "src/server.js",
   "scripts": {
-    "dev": "node --watch src/server.js",
+    "dev": "node --watch-path=src src/server.js",
     "start": "node src/server.js",
     "test": "jest --runInBand",
     "test:coverage": "jest --runInBand --coverage",

@@ -110,10 +110,40 @@ async function assign(req, res, next) {
   }
 }
 
+async function updateStage(req, res, next) {
+  try {
+    const { id } = req.validated.params;
+    const result = await leadService.updateLeadStage(id, req.body, req.user);
+    return res.status(200).json({
+      success: true,
+      message: 'Lead pipeline stage updated successfully.',
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getHistory(req, res, next) {
+  try {
+    const { id } = req.validated.params;
+    const result = await leadService.getLeadHistory(id, req.user);
+    return res.status(200).json({
+      success: true,
+      message: 'Lead pipeline history retrieved.',
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   create,
   list,
   getById,
   update,
   assign,
+  updateStage,
+  getHistory,
 };

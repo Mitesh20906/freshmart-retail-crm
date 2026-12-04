@@ -9,6 +9,7 @@ const {
   listLeadsQuerySchema,
   updateLeadSchema,
   assignLeadSchema,
+  updateLeadStageSchema,
 } = require('../validators/lead.validator');
 
 const router = express.Router();
@@ -31,5 +32,12 @@ router.patch(
   validate(assignLeadSchema),
   leadController.assign
 );
+router.patch(
+  '/:id/stage',
+  validate(leadIdParamSchema, 'params'),
+  validate(updateLeadStageSchema),
+  leadController.updateStage
+);
+router.get('/:id/history', validate(leadIdParamSchema, 'params'), leadController.getHistory);
 
 module.exports = router;
