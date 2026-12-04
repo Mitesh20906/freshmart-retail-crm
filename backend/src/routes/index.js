@@ -1,7 +1,9 @@
 const express = require('express');
 const prisma = require('../config/prisma');
+const publicRoutes = require('./public.routes');
 const authRoutes = require('./auth.routes');
 const userRoutes = require('./user.routes');
+const leadRoutes = require('./lead.routes');
 
 const router = express.Router();
 
@@ -45,8 +47,12 @@ router.get('/health/db', async (req, res) => {
   }
 });
 
-// Phase 3 authentication and Admin staff management routes
+// Phase 3 authentication & staff management routes
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
+
+// Phase 4 public enquiry & lead management routes
+router.use('/public', publicRoutes);
+router.use('/leads', leadRoutes);
 
 module.exports = router;
