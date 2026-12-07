@@ -31,7 +31,7 @@ export default function BackendStatus({ initialStatus, apiUrl }) {
         message: payload.message,
         timestamp: payload.data?.timestamp || null,
       });
-    } catch (error) {
+    } catch {
       setStatus({
         connected: false,
         httpStatus: null,
@@ -45,7 +45,7 @@ export default function BackendStatus({ initialStatus, apiUrl }) {
 
   return (
     <section className="card" aria-label="Backend connection status">
-      <h2>Backend Connection Status</h2>
+      <h2>System Connection Status</h2>
       <p>
         Status:{' '}
         <span className={`badge ${status.connected ? 'badge-ok' : 'badge-error'}`}>
@@ -65,7 +65,12 @@ export default function BackendStatus({ initialStatus, apiUrl }) {
           <strong>Last Checked (UTC):</strong> {status.timestamp}
         </p>
       )}
-      <button type="button" className="btn" onClick={handleRecheck} disabled={checking}>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        onClick={handleRecheck}
+        disabled={checking}
+      >
         {checking ? 'Checking...' : 'Re-check Backend Connection'}
       </button>
     </section>

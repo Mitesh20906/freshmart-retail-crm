@@ -1,9 +1,12 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'FreshMart Neighbourhood Supermarket | Retail Lead & CRM System',
+  title: {
+    default: 'FreshMart Neighbourhood Supermarket | Retail Lead & CRM Portal',
+    template: '%s | FreshMart Neighbourhood Supermarket',
+  },
   description:
-    'FreshMart neighbourhood supermarket chain customer enquiry and retail CRM portal.',
+    'FreshMart neighbourhood supermarket chain customer enquiry portal for bulk grocery orders, home delivery, and loyalty memberships.',
 };
 
 export default function RootLayout({ children }) {
