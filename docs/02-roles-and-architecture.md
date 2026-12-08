@@ -5,90 +5,63 @@
 ## 5. User Roles and Permissions Matrix
 
 ### Role Definitions
-- **Admin (`ADMIN`) [Proposed Role Enum]**: Supermarket manager / CRM administrator. Has full visibility across all leads, staff accounts, assignments, and stage history.
-- **Sales Staff (`SALES_STAFF`) [Proposed Role Enum]**: Sales team member. Can create leads and manage only **permitted leads** (leads assigned to them).
-- **Public Customer (`PUBLIC`) [Unauthenticated]**: Any visitor on the public supermarket website. Can view public pages and submit an enquiry without an account. Has zero access to internal CRM endpoints or data.
+- **Public Customer (`PUBLIC`)**: Unauthenticated storefront visitor viewing SEO pages (`/`, `/enquiry`) and submitting website enquiries (`POST /api/public/enquiries`). Has zero access to internal endpoints or customer records.
+- **Sales Staff (`SALES_STAFF`)**: Store sales representative managing leads currently assigned to them (`assignedToId === req.user.id` and `deletedAt === null`). Can create leads (auto-assigned to self), record follow-up enquiries, update customer info and pipeline stages on assigned leads, and view notifications scoped to their assigned leads.
+- **Admin (`ADMIN`)**: Store/CRM manager with full visibility over active leads, analytics cards, lead assignment/reassignment, staff management (create, edit, activate/deactivate, soft removal), customer soft removal, and store-wide notifications.
 
-### Permissions Matrix
+### Implemented Permissions Matrix
 
-| Feature / Action | Public Customer | Sales Staff (`SALES_STAFF`) | Admin (`ADMIN`) | Status |
-| :--- | :---: | :---: | :---: | :--- |
-| View public home & enquiry pages (SSR/SSG) | Yes | Yes | Yes | **Official** |
-| Submit public enquiry (`POST /api/public/enquiries`) | Yes | Yes (if unauth) | Yes (if unauth) | **Official** |
-| Staff login (`POST /api/auth/login`) | No | Yes | Yes | **Proposed** |
-| View own profile (`GET /api/auth/me`) | No | Yes | Yes | **Proposed** |
-| Create/view/update/deactivate staff users | No | No (`403`) | Yes | **Official + Proposed** |
-| Create internal lead (`phone`, `whatsapp`, `store_visit`, `website`) | No (`401`) | Yes (auto-assigned to self) | Yes (can optionally assign) | **Official + Proposed** |
-| View **all** leads in the system | No (`401`) | No (sees assigned only) | Yes | **Official + Proposed** |
-| View single lead details & enquiries | No (`401`) | Only if `assignedToId === me` (`403` otherwise) | Yes | **Proposed** |
-| Update lead contact/basic details | No (`401`) | Only if `assignedToId === me` (`403` otherwise) | Yes | **Proposed** |
-| Assign / reassign lead to a staff member | No (`401`) | No (`403`) | Yes | **Official** |
-| Update lead pipeline stage (`NEW`..`LOST`) | No (`401`) | Only if `assignedToId === me` (`403` otherwise) | Yes | **Official + Proposed** |
-| View lead pipeline history | No (`401`) | Only if `assignedToId === me` (`403` otherwise) | Yes | **Official + Proposed** |
-
-> **Beginner Note on `401` vs. `403`:**
-> - **`401 Unauthorized`**: "We don't know who you are" (missing, expired, or invalid JWT token).
-> - **`403 Forbidden`**: "We know who you are, and your role/ownership does not allow this action" (e.g., Sales Staff trying to create another user or view a lead assigned to someone else).
+| Feature / Endpoint | Public | `SALES_STAFF` | `ADMIN` |
+| :--- | :---: | :---: | :---: |
+| View `/` (SSR) and `/enquiry` (SSG) | Yes | Yes | Yes |
+| Submit public enquiry (`POST /api/public/enquiries`) | Yes | Yes | Yes |
+| Staff login (`POST /api/auth/login` / `/api/session/login`) | No | Yes | Yes |
+| View own session profile (`GET /api/auth/me`) | No (`401`) | Yes | Yes |
+| Manage staff accounts (`GET/POST/PATCH/DELETE /api/users*`) | No (`401`) | No (`403`) | Yes |
+| Create internal lead (`POST /api/leads`) | No (`401`) | Yes (auto-assigned to self) | Yes (optional assignee) |
+| List & filter leads (`GET /api/leads`) | No (`401`) | Assigned active leads only | All active leads |
+| View lead details & history (`GET /api/leads/:id`, `/history`) | No (`401`) | Assigned active only (`403` otherwise) | Yes (all active) |
+| Edit customer contact / add follow-up (`PATCH /api/leads/:id`, `POST /:id/enquiries`) | No (`401`) | Assigned active only (`403` otherwise) | Yes (all active) |
+| Update pipeline stage (`PATCH /api/leads/:id/stage`) | No (`401`) | Assigned active only (`403` otherwise) | Yes (all active) |
+| Assign / reassign / unassign lead (`PATCH /api/leads/:id/assign`) | No (`401`) | No (`403`) | Yes |
+| Soft-remove customer lead (`DELETE /api/leads/:id`) | No (`401`) | No (`403`) | Yes |
+| List / read own notifications (`GET/PATCH /api/notifications*`) | No (`401`) | Own notifications only (`403` cross-user; redacted if lead removed/reassigned) | Own notifications only (`403` cross-user) |
 
 ---
 
 ## 6. System Architecture
 
-### Architectural Pattern [Proposed Implementation Decision]
-We will use a **clean 2-tier application + database architecture** inside a single Git repository (monorepo with two simple folders: `backend/` and `frontend/`):
+![FreshMart System Architecture Diagram](./diagrams/Architecture-Diagram.png)
 
-1. **Frontend (`frontend/`) — Next.js (JavaScript)**
-   - Serves **public SEO pages** directly from Next.js server rendering (`SSG`/`SSR`) so search engines receive complete HTML.
-   - Provides a **minimal internal CRM demo UI** (Login page, Lead List, Lead Detail & Stage Update, Admin Staff & Assignment view) that communicates with the Express REST API using `fetch` + JWT.
-2. **Backend (`backend/`) — Node.js + Express.js**
-   - Acts as the single source of truth for business logic, validation, authentication, deduplication, and authorization.
-   - Organized in a simple **3-layer pattern**:
-     - **Routes & Middleware**: URL mapping, JWT auth (`authenticate`), role checks (`requireRole`), and Zod input validation (`validate`).
-     - **Controllers**: Parse HTTP requests (`req.body`, `req.params`, `req.user`) and send clean HTTP status codes (`200`, `201`, `400`, `401`, `403`, `404`, `409`).
-     - **Services**: Pure business logic (phone/email normalization, deduplication inside database transactions, pipeline stage transition + history logging, password hashing).
-3. **Database — PostgreSQL + Prisma ORM**
-   - Stores users, leads, enquiries, and stage history with strict foreign keys and unique constraints.
-   - Prisma handles schema definition (`schema.prisma`), SQL migrations, and parameterized queries (preventing SQL injection).
+*(Editable sources: [`Architecture-Diagram.svg`](./diagrams/Architecture-Diagram.svg) · [`Architecture-Diagram.mmd`](./diagrams/Architecture-Diagram.mmd))*
 
-### System Architecture Diagram
+### Implemented Layering
 
-```mermaid
-flowchart LR
-    Customer["Public Customer (Browser / Search Engine)"]
-    Staff["Admin & Sales Staff (Browser)"]
+1. **Frontend & BFF (`frontend/`, Next.js 16 App Router, Port `3000`)**
+   - **Public SEO Layer**: `src/app/page.js` (SSR `force-dynamic`) and `src/app/enquiry/page.js` (SSG) serve complete server-rendered HTML and SEO metadata. Interactive form submission is isolated to `src/components/EnquiryForm.jsx`.
+   - **Next.js BFF Route Handlers (`src/app/api/`)**:
+     - `POST /api/public/enquiries` proxies public enquiries cleanly to the backend runtime `API_URL`.
+     - `POST /api/session/login`, `POST /api/session/logout`, `GET /api/session/me` manage `HttpOnly` `crm_session` and double-submit `crm_csrf` cookies.
+     - `/api/crm/[...path]` validates allowed top segments (`leads`, `users`, `auth`, `notifications`), enforces `Origin`/`Host` + `x-csrf-token` on mutations, attaches `Authorization: Bearer <token>`, and clears cookies on `401` or revoked `403`.
+   - **Protected CRM Interface**: SSR pages inspect session state via `getServerSession()` (`redirect('/login')` when unauthenticated), rendering `DashboardShell.jsx`, `NotificationBell.jsx`, `DashboardClient.jsx`, `LeadDetailClient.jsx`, and `UsersClient.jsx`.
 
-    subgraph Frontend["Next.js Frontend (JavaScript, Port 3000)"]
-        PublicPages["Public Pages (SSG/SSR)<br/>/ and /enquiry"]
-        DemoUI["Minimal Internal CRM UI<br/>/login and /dashboard"]
-    end
+2. **Backend REST API (`backend/`, Express.js 5, CommonJS, Port `5000`)**
+   - **Middleware Stack**: `x-powered-by` disabled, HTTP security headers, `cors` restricted to `CORS_ORIGIN`, `express.json()`, endpoint rate limiters (`loginLimiter`, `publicEnquiryLimiter`), `authenticate` (JWT + DB status verification), `requireRole`, Zod `validate`, and centralized `errorHandler`.
+   - **Layered Modules**: `routes/ -> controllers/ -> services/ -> config/prisma.js`.
 
-    subgraph Backend["Express.js REST API (Node.js, Port 5000)"]
-        AuthMW["Auth & RBAC Middleware<br/>(JWT + Role Check)"]
-        ZodMW["Zod Validation Middleware"]
-        Controllers["Controllers"]
-        Services["Business Services<br/>(Deduplication, Pipeline, Auth)"]
-    end
+3. **Relational Data Layer (PostgreSQL 17 + Prisma ORM `6.19.3`)**
+   - **Tables**: `users`, `leads`, `enquiries`, `lead_stage_history`, and `notifications`.
+   - Uses atomic `prisma.$transaction()` blocks, row locking (`SELECT ... FOR UPDATE`), unique constraints, `P2002` concurrency recovery, and `CHECK` constraints.
 
-    subgraph DB["PostgreSQL Database"]
-        Tables["users | leads | enquiries | lead_stage_history"]
-    end
+### Key Request Flows
 
-    Customer -->|"GET / , /enquiry (HTML via SSR/SSG)"| PublicPages
-    Customer -->|"POST /api/public/enquiries"| ZodMW
-    Staff -->|"Uses CRM UI"| DemoUI
-    DemoUI -->|"HTTPS/JSON + Bearer JWT"| AuthMW
-    AuthMW --> ZodMW
-    ZodMW --> Controllers
-    Controllers --> Services
-    Services -->|"Prisma ORM (Transactions & Queries)"| Tables
-```
+#### Authentication & BFF Proxy Flow
+1. User submits credentials on `/login` to Next.js `POST /api/session/login`.
+2. Next.js calls Express `POST /api/auth/login`; Express checks `bcrypt` hash, active status (`isActive && !deletedAt`), and issues an HS256 JWT.
+3. Next.js sets `HttpOnly` `crm_session` and readable `crm_csrf` cookies (`SameSite=Lax`, `Secure` on HTTPS/`COOKIE_SECURE=true`)—never exposing the JWT to browser JS.
+4. Client components call `/api/crm/*` via `apiRequest()` with `x-csrf-token`.
 
-### Request Flow Example (Creating a Lead)
-1. Request hits `POST /api/leads` (staff) or `POST /api/public/enquiries` (public).
-2. For `/api/leads`, `authenticate` verifies the JWT and loads the active user from PostgreSQL.
-3. `validate(createLeadSchema)` runs **Zod** validation on `fullName`, `phone`, `email`, `source`, and `message`.
-4. `leadService.createOrMergeLead()` normalizes `phone` and `email`.
-5. Inside `prisma.$transaction()`, it checks for an existing `Lead` by `normalizedPhone` or `normalizedEmail`:
-   - **If new**: inserts `Lead` (`currentStage = 'NEW'`), inserts initial `Enquiry`, and inserts initial `LeadStageHistory` (`fromStage = null`, `toStage = 'NEW'`).
-   - **If duplicate**: inserts a new `Enquiry` linked to the existing `Lead` (and enriches missing email if applicable), without creating a duplicate `Lead`.
-6. Controller returns a clean JSON response.
+#### Notification & Redaction Flow
+1. Mutations (public new/repeat/returning enquiry, staff assignment/reassignment/unassignment, staff follow-up/stage update, customer removal) insert notification rows atomically inside the database transaction with deterministic `(userId, eventKey)` uniqueness (`skipDuplicates: true`).
+2. `NotificationBell` polls `/api/crm/notifications/unread-count` every 30 seconds while `document.visibilityState === 'visible'` (plus refreshes on focus/open/mutation).
+3. On `GET /api/notifications`, `serializeNotificationForActor` dynamically verifies whether the recipient still holds access to the referenced lead (`ADMIN` and lead not deleted, OR `SALES_STAFF` currently assigned to that active lead). If not, customer names are redacted and `leadId`/`enquiryId` are withheld (`canAccessLead: false`).

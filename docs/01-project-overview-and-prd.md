@@ -4,107 +4,88 @@
 
 ## 1. Project Overview
 
-### What Are We Building?
-The **Retail Lead & CRM Management System** is a Customer Relationship Management (CRM) platform built for a **neighbourhood supermarket chain**.
+### What Was Built
+The **FreshMart Retail Lead & CRM Management System** is a Stage 1 CRM platform built for a neighbourhood supermarket chain (**FreshMart Neighbourhood Supermarket**).
 
-In day-to-day operations, customers ask about bulk orders, home delivery, loyalty memberships, or store products through four channels:
-1. **Website** (online enquiry form)
-2. **Phone calls** (staff enters details)
-3. **WhatsApp** (staff manually enters enquiries received on store WhatsApp)
-4. **Physical store visits** (staff logs walk-in enquiries)
+Supermarket branches receive daily customer enquiries for weekly home delivery, bulk family/event orders, and corporate pantry supply across four channels:
+1. **Website** (unauthenticated public enquiry form)
+2. **Phone calls** (logged by staff)
+3. **WhatsApp** (logged manually by staff)
+4. **Physical store visits** (walk-in enquiries logged by staff)
 
-When these enquiries are tracked in notebooks or spreadsheets, three problems happen:
-- The same customer gets saved multiple times (**duplicate records**).
-- Staff forget to follow up (**missed follow-ups**).
-- Managers cannot see how many enquiries turn into actual sales (**no pipeline visibility**).
+### Official Requirements vs. Final Implementation
 
-### Official Company Requirements vs. Proposed Scope
-
-| Category | Details |
+| Category | Scope & Decisions Implemented |
 | :--- | :--- |
-| **Official Company Requirements (Stage 1)** | - Build a CRM backend for a neighbourhood supermarket chain.<br>- Capture leads from multiple sources (`website`, `phone`, `whatsapp`, `store_visit`).<br>- Design relational schema and write database migrations.<br>- Build an authenticated REST or GraphQL API with input validation.<br>- Implement documented duplicate-lead detection rules.<br>- Track sales pipeline stages with full stage-change history.<br>- Enforce role-based access control (RBAC).<br>- Add automated tests and database seed data.<br>- Use SSR or SSG for all public pages (for SEO).<br>- Final deliverables: Repository link, ER diagram image, and test-run screenshot. |
-| **Proposed Implementation Decisions** | - **REST API** (simpler for beginners and Supertest than GraphQL).<br>- **Minimal Next.js (JavaScript) frontend** strictly for public SEO enquiry submission and a simple internal demo dashboard (staff login, lead list, pipeline update, admin user/lead view).<br>- **No external integrations**: WhatsApp and phone calls are recorded manually by staff via a source dropdown—no real WhatsApp Business API or telephony integration.<br>- **Out of scope**: AI features, payment gateways, Redis caching, Docker containers, or advanced BI charts. |
+| **Internship Task Requirements (Stage 1)** | - Multi-source lead capture (`WEBSITE`, `PHONE`, `WHATSAPP`, `STORE_VISIT`).<br>- Relational PostgreSQL schema, 3 Prisma SQL migrations, and idempotent seed script.<br>- Authenticated Express REST API with Zod input validation.<br>- Documented duplicate-lead normalization, conflict protection, and concurrency safety.<br>- Sales pipeline stages (`NEW`..`LOST`) with immutable `lead_stage_history`.<br>- Strict role-based access control (`ADMIN`, `SALES_STAFF`, `Public`).<br>- Automated Jest + Supertest suite and full-stack E2E verification.<br>- Next.js public pages rendered with SSR (`/`) and SSG (`/enquiry`) for SEO. |
+| **Additional Usability & Security Enhancements (Phases 7–7.3)** | - Next.js BFF authentication proxy storing HS256 JWTs in `HttpOnly` cookies with double-submit CSRF tokens (`crm_csrf`).<br>- Safe **Staff soft deletion** (`deletedAt`, `deletedById`, automatic lead unassignment, preserved email uniqueness).<br>- Admin **Customer soft deletion** (`DELETE /api/leads/:id`) preserving audit/enquiry history and automatic **Returning Customer restoration** upon repeat public enquiry.<br>- **Role-based notification system** (`notifications` table, visibility-aware 30s polling `NotificationBell`, per-user unread enquiry indicators, and dynamic access-loss redaction).<br>- Native Express and Next.js HTTP security headers without unnecessary external libraries. |
+| **Out of Scope (Unchanged)** | Real WhatsApp Business API/telephony webhooks, outbound SMTP/WebSocket servers, payments/inventory, AI scoring, Docker/Redis multi-instance clustering, and production cloud deployment. |
 
 ---
 
 ## 2. Product Requirements Document (PRD)
 
 ### 2.1 Problem Statement
-A neighbourhood supermarket chain receives customer enquiries across website forms, phone calls, WhatsApp messages, and in-store visits. Without a centralized CRM backend, duplicate leads are created, follow-ups are missed, and sales progress cannot be tracked reliably.
+Tracking customer enquiries in notebooks or spreadsheets creates duplicate customer leads, lost follow-up messages across channels, unclear ownership, and zero pipeline conversion visibility.
 
-### 2.2 Product Goal & Success Metrics
-Build a **simple, secure, and reliable Stage 1 CRM backend** (with a minimal SSR/SSG Next.js frontend) that:
-1. Centralizes all customer enquiries into a single PostgreSQL database.
-2. Prevents duplicate `Lead` records using phone/email normalization and database-level concurrency protection.
-3. Tracks every lead across six sales stages (`New` -> `Contacted` -> `Interested` -> `Negotiation` -> `Won` / `Lost`) with an immutable audit history.
-4. Enforces strict role boundaries between **Admin**, **Sales Staff**, and **Public Customers**.
+### 2.2 Goals Achieved
+1. Centralized all leads, enquiries, stage history, staff accounts, and alerts in PostgreSQL.
+2. Eliminated duplicate leads via phone/email normalization, unique database indexes, and row-level locking.
+3. Tracked every lead across six pipeline stages with an immutable audit history.
+4. Enforced server-side RBAC boundaries across Admin, Sales Staff, and Public Website roles.
+5. Enabled immediate awareness of repeat public enquiries and staff updates via role-scoped in-app notifications.
 
 ### 2.3 Target Personas
-1. **Public Customer**: A local shopper or business (e.g., catering/office pantry buyer) visiting the supermarket website to submit an enquiry without logging in.
-2. **Sales Staff**: Supermarket sales/customer-service staff who log phone/WhatsApp/walk-in enquiries and follow up on leads assigned to them.
-3. **Admin (Store / CRM Manager)**: Manages staff accounts, monitors all incoming leads (including unassigned website enquiries), assigns leads to sales staff, and reviews pipeline history.
-
-### 2.4 In-Scope vs. Out-of-Scope
-
-| In Scope (Stage 1) | Out of Scope (Explicitly Excluded) |
-| :--- | :--- |
-| Relational PostgreSQL schema + Prisma migrations + seed script | Real WhatsApp / SMS / Email sending integrations |
-| Express.js REST API with JWT auth, bcrypt hashing, and Zod validation | Payment processing, invoicing, or inventory management |
-| Lead deduplication (normalized phone/email + concurrent request safety) | AI lead scoring, chatbots, or advanced analytics dashboards |
-| Sales pipeline stage updates + immutable stage-change history | Docker, Redis, microservices, or message queues |
-| RBAC (`ADMIN`, `SALES_STAFF`, `Public`) | Public customer self-service login/accounts |
-| Automated unit & integration tests (Jest + Supertest) | Complex frontend UI styling or mobile apps |
-| Minimal Next.js (JS) frontend with SSR/SSG for public pages | Multi-tenant SaaS billing |
+1. **Public Customer**: Submits an enquiry on `/` or `/enquiry` without creating an account.
+2. **Sales Staff (`SALES_STAFF`)**: Captures phone/WhatsApp/store enquiries, manages follow-ups and pipeline stage transitions on assigned leads, and receives assignment/repeat-enquiry alerts for those leads.
+3. **Admin (`ADMIN`)**: Oversees all active leads and pipeline counts, assigns/reassigns staff, manages staff lifecycle (create, activate/deactivate, safe soft-delete), removes customer leads safely, and monitors store-wide activity alerts.
 
 ---
 
 ## 3. Functional Requirements
 
-> Requirements marked **[Official]** come directly from the company task; requirements marked **[Proposed]** are our concrete design specifications to implement them cleanly.
-
 ### FR-1: Authentication & Staff Account Management
-- **FR-1.1 [Proposed]**: Staff (`ADMIN` and `SALES_STAFF`) must log in using email and password (`POST /api/auth/login`) and receive a signed JWT token.
-- **FR-1.2 [Proposed]**: Passwords must be hashed using `bcrypt` before saving to the database and never returned in API responses.
-- **FR-1.3 [Proposed]**: `ADMIN` can create, list, update role/status (activate/deactivate) of staff accounts.
-- **FR-1.4 [Proposed]**: Deactivated (`isActive = false`) staff accounts cannot log in or use existing tokens.
+- **FR-1.1**: Staff authenticate with email and password (`POST /api/auth/login` wrapped by Next.js `POST /api/session/login`); verified against `bcrypt` hashes (`cost = 10`) and signed HS256 JWT (`1d` default expiry).
+- **FR-1.2**: On every authenticated API request, middleware re-checks database state (`isActive === true`, `deletedAt === null`, and role consistency), rejecting deactivated or removed staff immediately (`403`).
+- **FR-1.3**: Admins can create staff (`POST /api/users`), list/filter staff (`GET /api/users`), update name/role/active state (`PATCH /api/users/:id`), and soft-remove staff (`DELETE /api/users/:id`) while protecting against self-lockout or removing the last active Admin.
 
 ### FR-2: Multi-Source Lead Capture
-- **FR-2.1 [Official]**: Public customers can submit an enquiry from the public website without creating an account (`source = WEBSITE`).
-- **FR-2.2 [Official]**: Authenticated `ADMIN` and `SALES_STAFF` can manually record leads received via `WEBSITE`, `PHONE`, `WHATSAPP`, or `STORE_VISIT`.
-- **FR-2.3 [Official]**: All incoming lead data (name, phone, optional email, source, enquiry message) must be validated before processing (using Zod).
+- **FR-2.1**: Public customers submit enquiries (`POST /api/public/enquiries`) forced to `source = WEBSITE`, requiring `fullName`, `message`, and at least one contact (`phone` or `email`).
+- **FR-2.2**: Authenticated `ADMIN` and `SALES_STAFF` record enquiries via `WEBSITE`, `PHONE`, `WHATSAPP`, or `STORE_VISIT` (`POST /api/leads` and `POST /api/leads/:id/enquiries`).
+- **FR-2.3**: All request bodies, route params, and query strings are validated with Zod (`backend/src/validators/`).
 
-### FR-3: Duplicate-Lead Detection & Handling
-- **FR-3.1 [Official]**: Before creating a lead, the system must normalize the customer's phone number and email address and check for existing matches.
-- **FR-3.2 [Proposed]**: If a matching lead already exists, the system must **not** create a duplicate row in `leads`. Instead, it logs the new enquiry details under the existing lead in an `enquiries` table so no message or source history is lost.
-- **FR-3.3 [Proposed]**: Simultaneous (concurrent) requests with the same phone or email must not create duplicate leads (enforced via PostgreSQL `UNIQUE` constraints and Prisma transaction error handling).
+### FR-3: Duplicate-Lead Detection, Conflict Protection & Restoration
+- **FR-3.1**: Phone numbers and emails are normalized deterministically before lookup (`backend/src/utils/normalize.js`).
+- **FR-3.2**: Matching an existing active lead logs a new row in `enquiries`, updates `lastEnquiryAt`, and enriches a previously null email when non-conflicting—without creating duplicate `leads` rows or letting unauthorized users modify existing contact details.
+- **FR-3.3**: Cross-lead conflicts (phone matches Lead A, email matches Lead B) never auto-merge and return `409 Conflict` with zero PII leakage.
+- **FR-3.4**: Concurrent duplicate requests serialize safely via PostgreSQL unique constraints, `SELECT ... FOR UPDATE`, and `P2002` retry handling.
+- **FR-3.5**: Public enquiries matching a soft-deleted customer restore that lead cleanly as `NEW` and `Unassigned`, preserve `deletedById`/`lastRemovedAt` + historical enquiries/history, log a restoration history entry, and alert active Admins.
 
-### FR-4: Lead Assignment & Access Scoping
-- **FR-4.1 [Proposed]**: `ADMIN` can view all leads (including unassigned website leads) and assign/reassign any lead to an active staff member.
-- **FR-4.2 [Proposed]**: `SALES_STAFF` can view and manage only **permitted leads**—defined as leads assigned to them (`assignedToId === currentUser.id`). When a `SALES_STAFF` user creates a lead, it is automatically assigned to them.
+### FR-4: Lead Assignment & Role Scoping
+- **FR-4.1**: `ADMIN` views all active leads, filters by stage/source/search/assignee, assigns/reassigns/unassigns leads (`PATCH /api/leads/:id/assign`), and soft-removes leads (`DELETE /api/leads/:id`).
+- **FR-4.2**: `SALES_STAFF` views and edits only leads where `assignedToId === req.user.id` and `deletedAt === null`; new leads created by Sales Staff auto-assign to self.
 
-### FR-5: Sales Pipeline & Stage History
-- **FR-5.1 [Proposed]**: Every new lead starts in stage `NEW`.
-- **FR-5.2 [Proposed]**: Permitted users (`ADMIN` for any lead, `SALES_STAFF` for assigned leads) can update a lead's stage across the six stages: `NEW`, `CONTACTED`, `INTERESTED`, `NEGOTIATION`, `WON`, `LOST`.
-- **FR-5.3 [Official + Proposed]**: Every stage change (including initial creation) must automatically record an entry in `lead_stage_history` containing:
-  - `previousStage` (null on initial creation)
-  - `newStage`
-  - `changedById` (the responsible staff user, or `null` for public website creation)
-  - `changedAt` (timestamp)
-  - optional `note`
-- **FR-5.4 [Proposed]**: Updating a lead to the exact same stage it is already in should be rejected (or ignored without creating fake history) so the audit log stays accurate.
+### FR-5: Sales Pipeline & Immutable Stage History
+- **FR-5.1**: New and restored leads enter at `NEW`.
+- **FR-5.2**: Permitted users transition stages across `NEW`, `CONTACTED`, `INTERESTED`, `NEGOTIATION`, `WON`, and `LOST` (`PATCH /api/leads/:id/stage`); same-stage transitions are rejected (`400`).
+- **FR-5.3**: Every initial creation, transition, soft removal, and restoration appends an immutable `lead_stage_history` audit entry.
 
-### FR-6: Public Pages & SEO
-- **FR-6.1 [Official]**: All public-facing pages (supermarket landing page and public enquiry page) must use Next.js Server-Side Rendering (SSR) or Static Site Generation (SSG) so search engines can index full HTML content.
+### FR-6: Role-Based Notifications & Read State
+- **FR-6.1**: Persistent `notifications` table tracks unread/read alerts per recipient using `(userId, eventKey)` deduplication.
+- **FR-6.2**: Opening a lead marks that user's unread public-enquiry notifications for that lead read without clearing other users' unread counts or altering pipeline stage.
+- **FR-6.3**: Historical notifications dynamically redact customer names and remove lead links (`canAccessLead: false`) if the user loses access via reassignment or customer deletion.
+
+### FR-7: Public SEO Rendering
+- **FR-7.1**: `/` uses Next.js Server-Side Rendering (`export const dynamic = 'force-dynamic'`), and `/enquiry` uses Next.js Static Site Generation (`○ Static`), both delivering full HTML and `<title>`/`<meta name="description">` metadata; `/login` and `/dashboard/*` are marked `noindex` in `robots.js` and metadata.
 
 ---
 
 ## 4. Non-Functional Requirements
 
-| Category | Requirement | Implementation Approach |
-| :--- | :--- | :--- |
-| **Security [Official + Proposed]** | Protect internal CRM data from unauthorized access and common web vulnerabilities. | - JWT authentication on all `/api/*` internal routes.<br>- Strict RBAC middleware + ownership checks.<br>- `bcrypt` password hashing (cost factor 10+).<br>- Helmet security headers & strict CORS policy allowing only the Next.js frontend origin.<br>- Public endpoint returns generic confirmation without leaking internal lead data. |
-| **Data Integrity & Concurrency [Official + Proposed]** | Prevent corrupted references and race-condition duplicates. | - PostgreSQL foreign keys & `NOT NULL` / `UNIQUE` constraints.<br>- Prisma `$transaction` for atomic lead + enquiry + initial history creation.<br>- Catch PostgreSQL unique violation (`P2002`) during concurrent requests. |
-| **Validation & Error Handling [Official]** | Reject bad data clearly and consistently. | - Zod schemas on every request body, query, and route param.<br>- Centralized Express error handler returning clean JSON `{ success: false, message, errors }`. |
-| **Maintainability [Proposed]** | Beginner-friendly, clean code that is easy to test and explain. | - Layered Express architecture (`routes -> controllers -> services -> prisma`).<br>- CommonJS in backend for trouble-free Jest + Supertest testing.<br>- Consistent naming and clear README setup instructions. |
-| **SEO & Performance [Official]** | Public pages must be fast and crawlable by search engines. | - Next.js SSG/SSR for public pages with `<title>` and `<meta name="description">` metadata.<br>- Database indexes on `normalizedPhone`, `normalizedEmail`, `currentStage`, and `assignedToId`. |
-| **Testability [Official]** | Automated verification of core rules before submission. | - Jest + Supertest integration tests running against a dedicated test PostgreSQL database (never touching dev/prod data). |
+| Category | Implemented Control |
+| :--- | :--- |
+| **Authentication & Session Security** | HS256 JWT (`issuer`/`audience` checked) stored in `HttpOnly`, `SameSite=Lax` cookie (`crm_session`); double-submit `crm_csrf` verified via `crypto.timingSafeEqual` + `Origin`/`Host` validation. |
+| **HTTP & API Hardening** | Native Express and Next.js security headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-*`, `Content-Security-Policy`, `x-powered-by` disabled); `cors` pinned to `CORS_ORIGIN`; endpoint rate limits on login (`15/15m`) and public enquiries (`20/15m`). |
+| **SQLi, XSS & Error Safety** | Parameterized Prisma ORM queries and tagged `$queryRaw` template literals (`0` unsafe raw SQL queries); React escaping with `0` `dangerouslySetInnerHTML`/`innerHTML` sinks; centralized error handler omits stack traces. |
+| **Concurrency & Audit Integrity** | Atomic `prisma.$transaction()` wrapping multi-table mutations and PostgreSQL row locking (`FOR UPDATE`). |
+| **Testability & Verification** | 10 Jest suites (61 tests, `95.48%` statements / `100%` functions) + 7-check full-stack E2E script (`scripts/e2e-verify.js`) running exclusively against `retail_crm_test`. |

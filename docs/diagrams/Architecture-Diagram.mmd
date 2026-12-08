@@ -1,0 +1,28 @@
+flowchart LR
+    Public["Public Customer\n(Browser / Search Crawler)"]
+    Staff["Admin & Sales Staff\n(Authenticated Browser)"]
+
+    subgraph Next["Next.js 16 App Router Frontend & BFF (Port 3000)"]
+        SSR["Public Pages\n/ (SSR) & /enquiry (SSG)"]
+        AuthUI["Protected CRM UI\n/login, /dashboard, /dashboard/leads/[id], /dashboard/users\n+ NotificationBell (30s visibility polling)"]
+        BFF["Next.js Route Handlers (BFF Proxy)\n/api/public/enquiries\n/api/session/login|logout|me\n/api/crm/[...path] (HttpOnly JWT + CSRF check)"]
+    end
+
+    subgraph Express["Express.js 5 REST API (Port 5000)"]
+        SecMW["Security & Guard Middleware\nSecurity Headers, CORS, Rate Limiters,\nJWT Authenticate, RBAC (ADMIN/SALES_STAFF), Zod Validate"]
+        Controllers["Controllers\nPublic, Auth, Users, Leads, Notifications"]
+        Services["Business Services\nLead Deduplication & Restoration,\nPipeline Stage History, Role Notifications & Redaction"]
+    end
+
+    subgraph DB["PostgreSQL 17 Database (Prisma ORM 6.19.3)"]
+        Tables["users | leads | enquiries |\nlead_stage_history | notifications"]
+    end
+
+    Public -->|"GET /, /enquiry (HTML SSR/SSG)"| SSR
+    SSR -->|"POST /api/public/enquiries"| BFF
+    Staff -->|"CRM UI & Notifications"| AuthUI
+    AuthUI -->|"POST /api/session/login|logout\n& BFF requests + x-csrf-token"| BFF
+    BFF -->|"Authorization: Bearer JWT\n(from HttpOnly crm_session cookie)"| SecMW
+    SecMW --> Controllers
+    Controllers --> Services
+    Services -->|"Prisma Transactions + FOR UPDATE\n+ Event Deduplication"| Tables

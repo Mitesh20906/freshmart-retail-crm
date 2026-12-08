@@ -1,0 +1,79 @@
+erDiagram
+    USERS ||--o{ USERS : "deleted_by (0..N)"
+    USERS ||--o{ LEADS : "assigned_to (0..N)"
+    USERS ||--o{ LEADS : "created_by (0..N)"
+    USERS ||--o{ LEADS : "deleted_by (0..N)"
+    USERS ||--o{ ENQUIRIES : "submitted_by (0..N)"
+    USERS ||--o{ LEAD_STAGE_HISTORY : "changed_by (0..N)"
+    USERS ||--o{ NOTIFICATIONS : "recipient user_id (0..N, CASCADE)"
+
+    LEADS ||--|{ ENQUIRIES : "has enquiries (1..N, CASCADE)"
+    LEADS ||--|{ LEAD_STAGE_HISTORY : "has stage history (1..N, CASCADE)"
+    LEADS ||--o{ NOTIFICATIONS : "references lead (0..N, SET NULL)"
+    ENQUIRIES ||--o{ NOTIFICATIONS : "references enquiry (0..N, SET NULL)"
+
+    USERS {
+        int id PK "SERIAL"
+        string name
+        string email UK "NOT NULL"
+        string password_hash
+        UserRole role "ADMIN | SALES_STAFF"
+        boolean is_active "default true"
+        datetime deleted_at "nullable, indexed"
+        int deleted_by_id FK "nullable -> users.id"
+        datetime created_at
+        datetime updated_at
+    }
+
+    LEADS {
+        int id PK "SERIAL"
+        string full_name
+        string phone "nullable"
+        string normalized_phone UK "nullable"
+        string email "nullable"
+        string normalized_email UK "nullable"
+        LeadSource primary_source "WEBSITE | PHONE | WHATSAPP | STORE_VISIT"
+        PipelineStage current_stage "NEW | CONTACTED | INTERESTED | NEGOTIATION | WON | LOST"
+        int assigned_to_id FK "nullable -> users.id"
+        int created_by_id FK "nullable -> users.id"
+        datetime deleted_at "nullable"
+        int deleted_by_id FK "nullable -> users.id"
+        datetime last_removed_at "nullable"
+        datetime restored_at "nullable"
+        datetime last_enquiry_at "NOT NULL"
+        datetime created_at
+        datetime updated_at
+    }
+
+    ENQUIRIES {
+        int id PK "SERIAL"
+        int lead_id FK "-> leads.id"
+        LeadSource source "WEBSITE | PHONE | WHATSAPP | STORE_VISIT"
+        string message
+        int submitted_by_id FK "nullable -> users.id"
+        datetime created_at
+    }
+
+    LEAD_STAGE_HISTORY {
+        int id PK "SERIAL"
+        int lead_id FK "-> leads.id"
+        PipelineStage from_stage "nullable"
+        PipelineStage to_stage "NOT NULL"
+        int changed_by_id FK "nullable -> users.id"
+        string note "nullable"
+        datetime changed_at
+    }
+
+    NOTIFICATIONS {
+        int id PK "SERIAL"
+        int user_id FK "-> users.id"
+        NotificationType type "9 enum values"
+        string title
+        string message
+        int lead_id FK "nullable -> leads.id"
+        int enquiry_id FK "nullable -> enquiries.id"
+        string event_key "UK(user_id, event_key)"
+        boolean is_read "default false"
+        datetime read_at "nullable"
+        datetime created_at
+    }

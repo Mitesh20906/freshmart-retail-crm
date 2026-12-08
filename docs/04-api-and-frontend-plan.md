@@ -1,166 +1,133 @@
-# Sections 9–11: REST API Endpoints, Frontend Rendering Strategy & Folder Structure
+# Sections 9–11: REST APIs, BFF Proxy, SSR/SSG Rendering & Folder Structure
 
 ---
 
-## 9. Proposed REST API Endpoints
+## 9. Implemented REST API Reference
 
-### Official vs. Proposed API Design
-- **Official Company Requirement**: Build an authenticated REST or GraphQL API with input validation, role-based access, deduplication, and pipeline stage history.
-- **Proposed Implementation Decision**: RESTful JSON API hosted on Express (`http://localhost:5000/api`) with consistent JSON response envelopes:
-  - Success: `{ "success": true, "message": "...", "data": ... }`
-  - Error: `{ "success": false, "message": "...", "errors": [...] }`
+Base URL (backend development): `http://localhost:5000/api`  
+Envelope format:
+- Success: `{ "success": true, "message": "...", "data": { ... } }`
+- Error: `{ "success": false, "message": "...", "errors": [...] }`
 
 ### 9.1 Health & Public Endpoints (No JWT Required)
 
-| Method | Endpoint | Access | Purpose & Behavior | Status Codes |
+| Method | Endpoint | Rate Limit / Guard | Behavior | Codes |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/health` | Public | Simple health check returning `{ status: "ok", db: "connected" }` for monitoring/verification. | `200`, `500` |
-| `POST` | `/api/public/enquiries` | Public | Public website enquiry submission (`source` forced to `WEBSITE`). Validates `fullName`, `phone`, optional `email`, `message` with Zod. Runs deduplication safely and returns generic privacy-safe confirmation (`409` without PII if phone and email match two different leads). | `201`, `400`, `409` |
+| `GET` | `/api/health` | Public | Express liveness status (`status: "ok"`). | `200` |
+| `GET` | `/api/health/db` | Public | Runs `SELECT 1` on PostgreSQL via Prisma (`database: "connected"`). | `200`, `503` |
+| `POST` | `/api/public/enquiries` | `publicEnquiryLimiter` (`20/15m`) + Zod | Forces `source = WEBSITE`; deduplicates, restores removed customer, or rejects `409` conflict without leaking customer existence. | `201`, `400`, `409`, `429` |
 
 ### 9.2 Authentication Endpoints
 
-| Method | Endpoint | Access | Purpose & Behavior | Status Codes |
+| Method | Endpoint | Access | Behavior | Codes |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Public | Validates `email` + `password`. Checks `isActive === true` and `bcrypt.compare`. Returns `{ token, user: { id, name, email, role } }`. | `200`, `400`, `401`, `403` |
-| `GET` | `/api/auth/me` | `ADMIN`, `SALES_STAFF` | Returns the currently authenticated user's profile from the JWT. | `200`, `401` |
+| `POST` | `/api/auth/login` | Public (`loginLimiter`: `15/15m`) | Validates `email` + `password` via `bcrypt`, rejects removed/inactive users (`403`), returns `{ token, user }`. | `200`, `400`, `401`, `403`, `429` |
+| `GET` | `/api/auth/me` | `ADMIN`, `SALES_STAFF` | Returns authenticated active user profile from JWT + DB check. | `200`, `401`, `403` |
 
-### 9.3 Staff User Management Endpoints (Admin Only)
+### 9.3 Staff User Management Endpoints (`ADMIN` Only)
 
-| Method | Endpoint | Access | Purpose & Behavior | Status Codes |
+| Method | Endpoint | Behavior | Codes |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/users` | Lists non-deleted staff (`?role=&isActive=`), excluding `passwordHash`. | `200`, `400`, `401`, `403` |
+| `POST` | `/api/users` | Creates `ADMIN` or `SALES_STAFF` user with hashed password (`bcrypt` cost 10). | `201`, `400`, `401`, `403`, `409` |
+| `PATCH` | `/api/users/:id` | Updates `name`, `role`, or `isActive`; prevents self-deactivation or removing last active Admin. | `200`, `400`, `401`, `403`, `404` |
+| `DELETE` | `/api/users/:id` | Soft-deletes user (`deletedAt`, `deletedById`, `isActive: false`), unassigns their leads cleanly, preserves email uniqueness & audit history. | `200`, `400`, `401`, `403`, `404` |
+
+### 9.4 Leads, Follow-ups, Pipeline & Removal Endpoints
+
+| Method | Endpoint | Access | Behavior | Codes |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/users` | `ADMIN` only | List all staff accounts (excludes `passwordHash`). Supports optional `?role=SALES_STAFF&isActive=true` filter. | `200`, `401`, `403` |
-| `POST` | `/api/users` | `ADMIN` only | Create a new `ADMIN` or `SALES_STAFF` account. Validates email uniqueness, password strength, and role via Zod; hashes password with `bcrypt`. | `201`, `400`, `401`, `403`, `409` |
-| `PATCH` | `/api/users/:id` | `ADMIN` only | Update staff `name`, `role`, or `isActive` status (e.g., deactivate staff). Prevents an Admin from accidentally deactivating themselves. | `200`, `400`, `401`, `403`, `404` |
+| `POST` | `/api/leads` | `ADMIN`, `SALES_STAFF` | Multi-source lead capture (`WEBSITE`, `PHONE`, `WHATSAPP`, `STORE_VISIT`); `SALES_STAFF` auto-assigns to self. | `200`, `201`, `400`, `401`, `403`, `409` |
+| `GET` | `/api/leads` | `ADMIN`, `SALES_STAFF` | Paginated active leads sorted by `lastEnquiryAt DESC, id DESC`, attaching per-user `unreadEnquiryCount`. Filters: `?page=&limit=&search=&stage=&source=&assignedToId=`. | `200`, `400`, `401` |
+| `GET` | `/api/leads/:id` | `ADMIN`, `SALES_STAFF` (assigned) | Full active lead details, enquiries, and assignee status (`Inactive` / `Removed`). `403` if unassigned to staff. | `200`, `401`, `403`, `404` |
+| `PATCH` | `/api/leads/:id` | `ADMIN`, `SALES_STAFF` (assigned) | Updates `fullName`, `phone`, `email` with conflict checks. | `200`, `400`, `401`, `403`, `404`, `409` |
+| `POST` | `/api/leads/:id/enquiries` | `ADMIN`, `SALES_STAFF` (assigned) | Logs follow-up enquiry, updates `lastEnquiryAt`, and alerts active Admins when logged by `SALES_STAFF`. | `201`, `400`, `401`, `403`, `404` |
+| `PATCH` | `/api/leads/:id/assign` | `ADMIN` only | Assigns/reassigns to active `SALES_STAFF` or unassigns (`null`); sends `LEAD_ASSIGNED`, `LEAD_REASSIGNED`, or `LEAD_UNASSIGNED` notifications. | `200`, `400`, `401`, `403`, `404` |
+| `PATCH` | `/api/leads/:id/stage` | `ADMIN`, `SALES_STAFF` (assigned) | Atomic transition (`NEW`..`LOST`), rejects no-op (`400`), records `lead_stage_history`, notifies active Admins on staff updates. | `200`, `400`, `401`, `403`, `404` |
+| `GET` | `/api/leads/:id/history` | `ADMIN`, `SALES_STAFF` (assigned) | Chronological immutable pipeline stage history. | `200`, `401`, `403`, `404` |
+| `DELETE` | `/api/leads/:id` | `ADMIN` only | Soft-removes active customer (`deletedAt`, `deletedById`, `lastRemovedAt`, unassigns `assignedToId`), preserves enquiries/history, notifies previous assignee (`CUSTOMER_REMOVED`). | `200`, `401`, `403`, `404` |
 
-### 9.4 Lead, Deduplication, Assignment & Pipeline Endpoints
+### 9.5 Notifications Endpoints (`ADMIN`, `SALES_STAFF`)
 
-| Method | Endpoint | Access | Purpose & Behavior | Status Codes |
-| :--- | :--- | :--- | :--- | :--- |
-| `POST` | `/api/leads` | `ADMIN`, `SALES_STAFF` | Staff creates a lead from `WEBSITE`, `PHONE`, `WHATSAPP`, or `STORE_VISIT`. Runs normalization + deduplication. For `SALES_STAFF`, auto-assigns new leads to self. Returns `201` (new) or `200` (duplicate merged enquiry). | `200`, `201`, `400`, `401`, `409` |
-| `GET` | `/api/leads` | `ADMIN`, `SALES_STAFF` | List leads with pagination (`?page=1&limit=20`) and filters (`?stage=NEW&source=WHATSAPP&search=98765`). **`ADMIN`** sees all leads; **`SALES_STAFF`** sees only `assignedToId === req.user.id`. | `200`, `400`, `401` |
-| `GET` | `/api/leads/:id` | `ADMIN`, `SALES_STAFF` (assigned) | Get full lead details including ordered `enquiries` list and assigned user info. Returns `403` if `SALES_STAFF` does not own this lead. | `200`, `401`, `403`, `404` |
-| `PATCH` | `/api/leads/:id` | `ADMIN`, `SALES_STAFF` (assigned) | Update lead basic info (`fullName`, `email`, `phone`—re-validating uniqueness). Returns `403` if `SALES_STAFF` does not own this lead. | `200`, `400`, `401`, `403`, `404`, `409` |
-| `PATCH` | `/api/leads/:id/assign` | `ADMIN` only | Assign or reassign a lead (`{ assignedToId }`, nullable to unassign). Validates target user exists and `isActive === true`. | `200`, `400`, `401`, `403`, `404` |
-| `PATCH` | `/api/leads/:id/stage` | `ADMIN`, `SALES_STAFF` (assigned) | Update `currentStage` (`NEW`..`LOST`) with optional `note`. Runs inside `prisma.$transaction`: updates `leads.current_stage` AND inserts a row into `lead_stage_history`. Rejects no-op same-stage updates with `400`. | `200`, `400`, `401`, `403`, `404` |
-| `GET` | `/api/leads/:id/history` | `ADMIN`, `SALES_STAFF` (assigned) | Return chronological `lead_stage_history` entries (`fromStage`, `toStage`, `changedBy`, `note`, `changedAt`). | `200`, `401`, `403`, `404` |
+| Method | Endpoint | Behavior | Codes |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/notifications` | Paginated notifications (`?page=&limit=`) for `req.user.id`, with `unreadCount` and dynamic redaction (`canAccessLead`, `inaccessibleReason`) if lead was removed or reassigned. | `200`, `400`, `401` |
+| `GET` | `/api/notifications/unread-count` | Fast `{ unreadCount }` check for `NotificationBell` polling. | `200`, `401` |
+| `PATCH` | `/api/notifications/:id/read` | Marks single notification read (`403` if owned by another user). | `200`, `400`, `401`, `403`, `404` |
+| `PATCH` | `/api/notifications/read-all` | Marks all notifications read for current user (`unreadCount: 0`). | `200`, `401` |
+| `PATCH` | `/api/notifications/lead/:leadId/read` | Marks unread public-enquiry notifications for `:leadId` read for current user only (`403` if not permitted). | `200`, `400`, `401`, `403`, `404` |
+
+### 9.6 Next.js BFF Proxy Routes (`frontend/src/app/api/`)
+
+| Method(s) | Route | Purpose |
+| :--- | :--- | :--- |
+| `POST` | `/api/public/enquiries` | Same-origin server proxy forwarding public enquiries to `${API_URL}/api/public/enquiries`. |
+| `POST` | `/api/session/login` | Authenticates with backend and sets `HttpOnly` `crm_session` + `crm_csrf` cookies. |
+| `POST` | `/api/session/logout` | Verifies `Origin`/`Host` and CSRF (when present), then clears session & CSRF cookies (`maxAge: 0`). |
+| `GET` | `/api/session/me` | Validates session via backend `/api/auth/me` or clears stale cookies (`401`). |
+| `GET, POST, PATCH, PUT, DELETE` | `/api/crm/[...path]` | Allowlists top segments (`leads`, `users`, `auth`, `notifications`), verifies CSRF on mutations, injects `Bearer JWT`, and auto-clears revoked sessions. |
 
 ---
 
-## 10. Frontend Pages and Their Rendering Strategy
+## 10. Frontend Pages & SSR / SSG Rendering Strategy
 
-### Official Requirement & Constraint
-- **Official Constraint**: *"Server-side rendering or static generation for all public pages (SEO matters)."*
-- **Development Principle**: *"Build only a minimal frontend required for demonstration and public enquiry submission."*
-
-### Proposed Strategy: Next.js App Router (JavaScript)
-In Next.js App Router (`src/app/`), **every page is a Server Component by default**. That means HTML is rendered on the server (SSG or SSR) before reaching the browser—search engines like Google see full headings, text, supermarket info, and SEO `<meta>` tags immediately. Only interactive parts (like the enquiry form submit button) use a small `'use client'` child component.
-
-### Page Inventory
-
-| Route | Audience | Rendering Strategy | Why This Strategy? | Features Included |
-| :--- | :--- | :--- | :--- | :--- |
-| `/` | Public Customer | **SSG (Static Site Generation)** — default static Server Component with Next.js `metadata` export | Supermarket overview, store locations, and enquiry CTA rarely change; SSG serves instant pre-rendered HTML with top SEO scores. | Store intro, services (bulk orders, home delivery), link to `/enquiry`, SEO title/description. |
-| `/enquiry` | Public Customer | **SSR or SSG Server Component shell + Client Form Island** (we can set `export const dynamic = 'force-dynamic'` for explicit SSR or keep SSG shell) | Satisfies the **official SSR/SSG public page SEO requirement** while allowing the form (`EnquiryForm.jsx`) to `POST` to `/api/public/enquiries` and show validation/success messages. | Public enquiry form (Name, Phone, Email, Message) + confirmation message. |
-| `/login` | Admin & Sales Staff | **Client-interactive page** (internal tool, `robots: noindex`) | Internal authentication page; does not need public SEO. | Email + password form calling `POST /api/auth/login`, stores JWT for demo session, redirects to `/dashboard`. |
-| `/dashboard` | Admin & Sales Staff | **Client-rendered (`'use client'`)** (internal tool, `robots: noindex`) | Needs dynamic authenticated API calls (`Authorization: Bearer <token>`) to Express backend. | Minimal demo UI: filterable lead list, "+ Add Lead" modal/form (Phone/WhatsApp/Store Visit), stage badge. |
-| `/dashboard/leads/[id]` | Admin & Sales Staff | **Client-rendered (`'use client'`)** | Shows live lead details, enquiries timeline, stage update dropdown + note, stage history table, and (for Admin) staff assignment dropdown. | View enquiries, update pipeline stage, view stage history, Admin assign lead. |
-| `/dashboard/users` | Admin only | **Client-rendered (`'use client'`)** | Minimal Admin demo screen to create/view/toggle `SALES_STAFF` accounts. | Staff table + "Create Staff User" form. |
-
-> **SEO Note**: We will include `robots.txt` / metadata `noindex` on `/login` and `/dashboard/*` so search engines index only the public SSR/SSG pages (`/` and `/enquiry`).
+| Route | Audience | Rendering Mode (Next.js 16) | Verified Behavior |
+| :--- | :--- | :--- | :--- |
+| `/` | Public | **SSR** (`export const dynamic = 'force-dynamic'`) | Server-rendered supermarket homepage with SEO `<title>` / `<meta>` metadata, `BackendStatus` connectivity indicator, and hero photography. |
+| `/enquiry` | Public | **SSG** (`○ Static` prerendered shell + client `EnquiryForm.jsx`) | Instant prerendered SEO HTML shell; form submits via `/api/public/enquiries` without customer login. |
+| `/login` | Staff | **SSR** (`force-dynamic`, `robots: noindex`) | Checks `getServerSession()`, redirects authenticated staff directly to `/dashboard`, otherwise renders `LoginForm.jsx`. |
+| `/dashboard` | Admin / Staff | **SSR Guard + Client UI** (`DashboardClient.jsx`) | Server redirects unauthenticated requests (`307 /login`); shows KPI pipeline cards, filter bar, `New` unread enquiry badge, Admin `Remove` modal, and `NotificationBell`. |
+| `/dashboard/leads/[id]` | Admin / Staff | **SSR Guard + Client UI** (`LeadDetailClient.jsx`) | Auto-marks user's unread enquiry alerts for that lead read on load; supports Edit Customer, Add Follow-up, Update Status, Reassign Staff, Enquiries list, and collapsed Status History. |
+| `/dashboard/users` | Admin only | **SSR Guard + Client UI** (`UsersClient.jsx`) | Server enforces `ADMIN` role; lists staff, adds new staff, toggles Active/Inactive, and safely soft-removes staff accounts. |
 
 ---
 
-## 11. Project Folder Structure
+## 11. Website Demo Screenshots (Isolated Test Environment)
 
-A clean, beginner-friendly monorepo layout keeping `backend/` and `frontend/` separated inside the root repository:
+All screenshots below were captured in `http://localhost:3001` backed by `retail_crm_test` using fictional demonstration records only (`0` real customer details, passwords, or tokens exposed):
+
+| Screen | Screenshot |
+| :--- | :--- |
+| Public Storefront Homepage (`/`, SSR) | [01-public-homepage.png](./screenshots/01-public-homepage.png) |
+| Customer Enquiry Form (`/enquiry`, SSG) | [02-customer-enquiry-form.png](./screenshots/02-customer-enquiry-form.png) |
+| Staff CRM Login (`/login`) | [03-staff-login-page.png](./screenshots/03-staff-login-page.png) |
+| Admin Dashboard (Pipeline KPIs, Filters, `New` Badges, `Remove`) | [04-admin-dashboard.png](./screenshots/04-admin-dashboard.png) |
+| Role-Based Notification Dropdown (`Mark All as Read`) | [05-notification-dropdown.png](./screenshots/05-notification-dropdown.png) |
+| Lead Details Page (Follow-ups, Stages, Status History) | [06-lead-details-page.png](./screenshots/06-lead-details-page.png) |
+| Staff Management Page (Admin-only Lifecycle & Soft Removal) | [07-staff-management-page.png](./screenshots/07-staff-management-page.png) |
+| Sales Staff Dashboard (Scoped Assigned Leads & Isolated Unread Count) | [08-sales-staff-dashboard.png](./screenshots/08-sales-staff-dashboard.png) |
+
+---
+
+## 12. Implemented Repository Folder Structure
 
 ```text
-retail-lead-crm/                   (or current workspace root)
-├── docs/                          # Planning & architecture documentation (current folder)
-│   ├── README.md
-│   ├── 01-project-overview-and-prd.md
-│   ├── 02-roles-and-architecture.md
-│   ├── 03-database-and-deduplication.md
-│   ├── 04-api-and-frontend-plan.md
-│   └── 05-roadmap-testing-and-checklist.md
-│
-├── backend/                       # Express.js + Prisma REST API (CommonJS)
-│   ├── prisma/
-│   │   ├── schema.prisma          # Database models, enums, relations, constraints
-│   │   ├── migrations/            # Prisma SQL migrations
-│   │   └── seed.js                # Sample Admin, Sales Staff, Leads, Enquiries, History
+CRM Task-1/
+├── backend/
+│   ├── prisma/ (schema.prisma, seed.js, migrations/*)
 │   ├── src/
-│   │   ├── config/
-│   │   │   ├── env.js             # Validated environment variables
-│   │   │   └── prisma.js          # Shared PrismaClient instance
-│   │   ├── middleware/
-│   │   │   ├── auth.middleware.js # JWT verification & active-user check
-│   │   │   ├── role.middleware.js # RBAC role check (ADMIN / SALES_STAFF)
-│   │   │   ├── validate.middleware.js # Zod schema validator middleware
-│   │   │   └── error.middleware.js    # Centralized error handler (Zod, Prisma P2002, AppError)
-│   │   ├── utils/
-│   │   │   ├── AppError.js        # Custom operational error class with HTTP statusCode
-│   │   │   ├── normalize.js       # Phone & email normalization helpers
-│   │   │   └── jwt.js             # Sign & verify JWT helpers
-│   │   ├── validators/
-│   │   │   ├── auth.validator.js
-│   │   │   ├── user.validator.js
-│   │   │   └── lead.validator.js
-│   │   ├── services/
-│   │   │   ├── auth.service.js
-│   │   │   ├── user.service.js
-│   │   │   └── lead.service.js    # Deduplication, concurrency recovery, assignment, stage history
-│   │   ├── controllers/
-│   │   │   ├── auth.controller.js
-│   │   │   ├── user.controller.js
-│   │   │   └── lead.controller.js
-│   │   ├── routes/
-│   │   │   ├── index.js           # Mounts /health, /public, /auth, /users, /leads
-│   │   │   ├── public.routes.js
-│   │   │   ├── auth.routes.js
-│   │   │   ├── user.routes.js
-│   │   │   └── lead.routes.js
-│   │   ├── app.js                 # Express app setup (exported for Supertest without app.listen)
-│   │   └── server.js              # Entry point calling app.listen(PORT)
-│   ├── tests/
-│   │   ├── setup.js               # Test DB cleanup & helper utilities
-│   │   ├── unit/
-│   │   │   └── normalize.test.js  # Unit tests for phone/email normalization
-│   │   └── integration/
-│   │       ├── auth.test.js       # Login, /me, inactive user tests
-│   │       ├── users.test.js      # Admin user management & RBAC 403 tests
-│   │       ├── publicEnquiry.test.js # Public submission & privacy-safe dedup tests
-│   │       ├── leadsDeduplication.test.js # Multi-source dedup & Promise.all concurrency test
-│   │       └── pipelineHistory.test.js    # Stage transitions, history audit, RBAC scoping
-│   ├── .env.example
-│   ├── jest.config.js
-│   └── package.json
-│
-├── frontend/                      # Minimal Next.js (JavaScript, App Router) frontend
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── layout.js          # Root layout + default metadata
-│   │   │   ├── page.js            # Public home page (SSG)
-│   │   │   ├── enquiry/
-│   │   │   │   └── page.js        # Public enquiry page (SSR/SSG shell)
-│   │   │   ├── login/
-│   │   │   │   └── page.js        # Staff login page
-│   │   │   └── dashboard/
-│   │   │       ├── page.js        # Minimal CRM lead list & quick-create
-│   │   │       ├── leads/
-│   │   │       │   └── [id]/
-│   │   │       │       └── page.js # Lead detail, stage update, history, assignment
-│   │   │       └── users/
-│   │   │           └── page.js    # Admin staff management page
-│   │   ├── components/
-│   │   │   ├── EnquiryForm.jsx    # Client component for /enquiry
-│   │   │   ├── Navbar.jsx
-│   │   │   └── StageBadge.jsx
-│   │   └── lib/
-│   │       └── api.js             # Small fetch wrapper calling Express API
-│   ├── .env.example
-│   └── package.json
-│
-├── .gitignore
-└── README.md                      # Setup, env vars, migration, seed, test & run instructions
+│   │   ├── config/ (env.js, prisma.js)
+│   │   ├── controllers/ (auth, lead, notification, public, user)
+│   │   ├── middleware/ (auth, error, rateLimit, role, validate)
+│   │   ├── routes/ (index, auth, lead, notification, public, user)
+│   │   ├── services/ (auth, lead, notification, user)
+│   │   ├── utils/ (AppError, jwt, normalize)
+│   │   ├── validators/ (auth, lead, notification, user)
+│   │   ├── app.js
+│   │   └── server.js
+│   └── tests/ (jest.env.js, setup.js, unit/*, integration/*)
+├── frontend/
+│   ├── public/images/freshmart-groceries.jpg
+│   ├── src/app/ (page.js, layout.js, globals.css, robots.js, enquiry/, login/, dashboard/, api/)
+│   ├── src/components/ (BackendStatus, DashboardClient, DashboardShell, EnquiryForm, LeadDetailClient, LoginForm, NotificationBell, PublicNav, StageBadge, UsersClient)
+│   ├── src/lib/ (auth-server.js, csrf-client.js, format.js)
+│   └── next.config.js
+├── scripts/
+│   └── e2e-verify.js
+├── docs/
+│   ├── diagrams/ (ER-Diagram.{png,svg,mmd}, Architecture-Diagram.{png,svg,mmd})
+│   ├── evidence/README.md
+│   ├── screenshots/ (01..08 *.png)
+│   └── 01..05 markdown docs
+└── README.md
 ```

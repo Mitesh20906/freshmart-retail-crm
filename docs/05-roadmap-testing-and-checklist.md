@@ -1,141 +1,116 @@
-# Sections 12–15: Roadmap, Testing Strategy, Submission Checklist & Risks
+# Sections 13–17: Implementation Summary, Testing, Security Findings, Traceability & Submission Checklist
 
 ---
 
-## 12. Phase-by-Phase Implementation Roadmap
+## 13. Completed Implementation Phases
 
-Each phase ends with a clear verification step so you can build confidently step-by-step without getting overwhelmed.
-
-### Phase 1: Project Initialization & Database Foundation
-- **Goal**: Set up Git, folder structure, PostgreSQL databases (`dev` and `test`), Prisma schema, migrations, and seed data.
-- **Tasks**:
-  1. Initialize Git repository and root `.gitignore` (`node_modules`, `.env`, `.next`, `coverage`).
-  2. Create `backend/package.json` with pinned stable dependencies (`express`, `@prisma/client`, `prisma`, `zod`, `jsonwebtoken`, `bcrypt`, `cors`, `helmet`, `dotenv`, `jest`, `supertest`).
-  3. Write `backend/prisma/schema.prisma` with `User`, `Lead`, `Enquiry`, and `LeadStageHistory` models, enums, foreign keys, and unique constraints.
-  4. Run `npx prisma migrate dev --name init` to create the PostgreSQL tables.
-  5. Write `backend/prisma/seed.js` (idempotent `upsert` seed creating 1 Admin, 2 Sales Staff, sample leads across stages, enquiries, and stage history).
-- **Phase 1 Verification**: `npx prisma migrate status` succeeds and `npx prisma db seed` populates sample data cleanly (verified via `npx prisma studio`).
-
-### Phase 2: Express App Skeleton, Security Middleware & Auth API
-- **Goal**: Boot the Express server, handle errors consistently, and implement JWT login + Admin user management.
-- **Tasks**:
-  1. Create `src/config/env.js` (validate `DATABASE_URL`, `JWT_SECRET`, `PORT`, `CORS_ORIGIN` on startup).
-  2. Create `src/app.js` and `src/server.js` with `helmet`, `cors`, `express.json()`, `/api/health`, and centralized `error.middleware.js`.
-  3. Implement `auth.middleware.js`, `role.middleware.js`, and `validate.middleware.js` (Zod).
-  4. Build `POST /api/auth/login` and `GET /api/auth/me`.
-  5. Build Admin user endpoints: `GET /api/users`, `POST /api/users`, `PATCH /api/users/:id`.
-- **Phase 2 Verification**: Manual `curl`/Postman checks or initial Supertest checks confirm login returns JWT, invalid passwords return `401`, and `SALES_STAFF` gets `403` on `/api/users`.
-
-### Phase 3: Lead Capture, Normalization & Concurrency-Safe Deduplication
-- **Goal**: Implement the core deduplication engine for both public enquiries and staff lead entry.
-- **Tasks**:
-  1. Write `src/utils/normalize.js` (`normalizePhone`, `normalizeEmail`).
-  2. Write `src/validators/lead.validator.js` (public & internal lead Zod schemas).
-  3. Build `leadService.createOrMergeLead()` using `prisma.$transaction()` and `P2002` unique-violation catch/recovery.
-  4. Wire `POST /api/public/enquiries` (no auth, `source = WEBSITE`, privacy-safe response) and `POST /api/leads` (authenticated `ADMIN` / `SALES_STAFF`).
-- **Phase 3 Verification**: Submitting `"9876543210"` and `"+91 98765-43210"` creates **1** `Lead` and **2** `Enquiry` rows; parallel `Promise.all` requests create only **1** `Lead`.
-
-### Phase 4: Lead Scoping, Assignment & Pipeline Stage History
-- **Goal**: Complete all CRM pipeline tracking, RBAC scoping, and immutable stage-change history.
-- **Tasks**:
-  1. Build `GET /api/leads` (pagination, stage/source/search filters, RBAC scoping: all for `ADMIN`, assigned-only for `SALES_STAFF`).
-  2. Build `GET /api/leads/:id` and `PATCH /api/leads/:id` with ownership check (`403` if unassigned to `SALES_STAFF`).
-  3. Build `PATCH /api/leads/:id/assign` (`ADMIN` only).
-  4. Build `PATCH /api/leads/:id/stage` (atomic transaction updating `currentStage` and inserting `LeadStageHistory` with `fromStage`, `toStage`, `changedById`, `changedAt`, `note`) and `GET /api/leads/:id/history`.
-- **Phase 4 Verification**: Stage changes appear immediately in `/api/leads/:id/history` in chronological order; `SALES_STAFF` cannot view or update another staff member's lead.
-
-### Phase 5: Automated Testing Suite (Jest + Supertest)
-- **Goal**: Achieve reliable automated test coverage across all official deliverables.
-- **Tasks**:
-  1. Configure `jest.config.js` (sequential execution `--runInBand` so integration tests share the test DB cleanly without race interference).
-  2. Write unit tests (`tests/unit/normalize.test.js`).
-  3. Write integration tests (`auth.test.js`, `users.test.js`, `publicEnquiry.test.js`, `leadsDeduplication.test.js`, `pipelineHistory.test.js`) against a dedicated test PostgreSQL database.
-  4. Capture a clean passing test-run screenshot for submission.
-- **Phase 5 Verification**: `npm test` exits with code `0` and all unit + integration test suites pass with zero skipped tests.
-
-### Phase 6: Minimal Next.js (JavaScript) Frontend (SSR/SSG Public Pages + Demo UI)
-- **Goal**: Satisfy the public SSR/SSG SEO requirement and provide a clean minimal demonstration UI.
-- **Tasks**:
-  1. Initialize `frontend/` with Next.js (JavaScript, App Router).
-  2. Build SEO-friendly public pages `/` (SSG) and `/enquiry` (SSR/SSG shell + `EnquiryForm.jsx` client component).
-  3. Build minimal internal demo pages: `/login`, `/dashboard`, `/dashboard/leads/[id]`, and `/dashboard/users`.
-  4. Verify `curl http://localhost:3000` and `curl http://localhost:3000/enquiry` return full server-rendered HTML (verifying SEO compliance).
-
-### Phase 7: Documentation, ER Diagram Export & Final Review
-- **Goal**: Polish `README.md`, generate final ER diagram image, verify clean clone-and-run setup, and prepare submission artifacts.
+| Phase | Scope Delivered | Status |
+| :--- | :--- | :--- |
+| **Phase 0–1** | Workspace setup, Next.js 16 + Express 5 scaffold, `/api/health` + `/api/health/db`, PostgreSQL 17 setup | Completed |
+| **Phase 2** | Prisma schema (`users`, `leads`, `enquiries`, `lead_stage_history`), initial migration, `seed.js` | Completed |
+| **Phase 3** | JWT authentication, `bcrypt` hashing, Admin staff management (`GET/POST/PATCH /api/users`), rate limiters | Completed |
+| **Phase 4** | Normalization, multi-source lead capture, deduplication (`P2002` + `409` conflict), public enquiry endpoint | Completed |
+| **Phase 5** | Sales pipeline stages (`NEW`..`LOST`), row-level locking (`FOR UPDATE`), immutable stage history | Completed |
+| **Phase 6** | FreshMart green-and-white Next.js App Router UI, BFF `HttpOnly` cookie + CSRF architecture, SSR/SSG SEO | Completed |
+| **Phase 7–7.2** | UI polish, inactive assignee label preservation, staff soft removal (`DELETE /api/users/:id`), follow-up UX | Completed |
+| **Phase 7.3** | Customer soft deletion (`DELETE /api/leads/:id`), returning customer restoration, role-based notifications + redaction, latest enquiry sorting, Express & Next.js HTTP security headers | Completed |
+| **Phase 8** | Final `README.md`, updated `docs/`, ER & Architecture diagrams (`.png/.svg/.mmd`), website screenshots, portable `scripts/e2e-verify.js`, security & traceability sign-off | Completed |
 
 ---
 
-## 13. Testing Strategy and Acceptance Criteria
+## 14. Testing & Coverage Report
 
-### 13.1 Testing Strategy (Jest + Supertest) [Official + Proposed]
-- **Dedicated Test Database**: Configure `.env.test` pointing to a separate PostgreSQL database (e.g., `retail_crm_test`) so running tests never deletes development/seed data.
-- **Database Reset Between Tests**: `tests/setup.js` truncates tables (`lead_stage_history`, `enquiries`, `leads`, `users`) in `beforeEach` so every test starts from a known clean state.
-- **Run Sequentially**: Run Jest with `--runInBand` (`jest --runInBand`) because integration tests share one PostgreSQL test database. (Within `leadsDeduplication.test.js`, we still fire concurrent HTTP requests via `Promise.all` to test race-condition deduplication!)
+All automated tests execute strictly against the isolated `retail_crm_test` database (`assertTestDatabase()` guard in [backend/tests/setup.js](../backend/tests/setup.js)) and leave `retail_crm_dev` untouched.
 
-### 13.2 Required Test Cases & Acceptance Criteria
+### 14.1 Backend Jest Suite (`cd backend && npm.cmd run test:coverage`)
+- **Result**: **10 / 10 test suites passed**, **61 / 61 tests passed**, **0 failures**, **0 skipped**.
+- **Suites Executed**:
+  1. `tests/unit/normalize.test.js`
+  2. `tests/unit/envAndJwt.test.js`
+  3. `tests/integration/health.test.js` (includes Express security header assertions)
+  4. `tests/integration/auth.test.js`
+  5. `tests/integration/users.test.js` (includes staff soft deletion & lockout checks)
+  6. `tests/integration/rateLimit.test.js`
+  7. `tests/integration/publicEnquiry.test.js`
+  8. `tests/integration/leads.test.js`
+  9. `tests/integration/pipeline.test.js`
+  10. `tests/integration/customerRemovalAndNotifications.test.js`
+- **Code Coverage (`All files`)**:
+  - **Statements**: `95.48%`
+  - **Branches**: `85.23%`
+  - **Functions**: `100.00%`
+  - **Lines**: `95.64%`
 
-| Feature Area | Acceptance Criteria (Must Pass) |
-| :--- | :--- |
-| **Normalization (Unit)** | Phone numbers with spaces, dashes, brackets, leading `0`, or `+91` normalize identically; blank emails normalize to `null`; uppercase emails lowercase cleanly. |
-| **Auth & Security** | Valid staff credentials return JWT; wrong password returns `401`; deactivated staff (`isActive=false`) cannot log in (`403`) or call protected endpoints; missing/tampered JWT returns `401`. |
-| **Validation (Zod)** | Missing name, invalid phone (`"123"`), bad email (`"abc@"`), invalid source (`"INSTAGRAM"`), or invalid stage (`"CLOSED"`) returns `400` with clear validation error details. |
-| **RBAC Enforcement** | `SALES_STAFF` gets `403` on `GET/POST/PATCH /api/users`, `PATCH /api/leads/:id/assign`, and any lead assigned to a different staff member. `ADMIN` can access all leads and assign leads. |
-| **Deduplication** | Submitting same phone via `WEBSITE` then `WHATSAPP` results in **1** `Lead` and **2** `Enquiry` rows. Submitting matching email with new phone enriches/merges safely. Conflicting phone (Lead A) + email (Lead B) **never auto-merges**, leaves both leads untouched, and returns `409 Conflict` with **zero existing customer PII** exposed (for both `/api/leads` and `/api/public/enquiries`). |
-| **Concurrency Safety** | Sending 5 simultaneous `POST /api/public/enquiries` (or `POST /api/leads`) requests with the exact same phone via `Promise.all(...)` creates **exactly 1** `Lead` row and **5** `Enquiry` rows without `500` errors. |
-| **Pipeline & History** | Creating a lead logs initial `LeadStageHistory` (`null -> NEW`). Updating `NEW -> CONTACTED -> INTERESTED` logs 2 additional history rows with exact `fromStage`, `toStage`, `changedById`, and `changedAt`. Updating to the same stage returns `400`. |
-| **Public SEO Pages** | Fetching `/` and `/enquiry` returns `200 OK` HTML containing page headings, store copy, and `<title>` / `<meta name="description">` directly in the server HTML response (not an empty `<div id="root">`). |
+### 14.2 Full-Stack End-to-End Verification (`node scripts/e2e-verify.js`)
+- **Result**: **7 / 7 check blocks passed** against `next start` (`port 3001`) + Express backend (`retail_crm_test`):
+  1. Express & Next.js HTTP security headers + SSR/SSG public HTML verification
+  2. Public enquiry submission through frontend `/api/public/enquiries` proxy -> Admin notification
+  3. Admin notification & `unreadEnquiryCount` vs. Sales Staff isolation
+  4. Staff assignment, Latest Enquiry Sorting, and repeat public enquiry alerts
+  5. Per-user auto-read isolation (`Admin` vs. `Sales Staff`)
+  6. Sales Staff follow-up/stage alerts to Admin + `403` RBAC guards (delete & cross-user notification read)
+  7. Customer soft removal, notification privacy redaction, and Returning Customer restoration
 
----
+### 14.3 Frontend Production Build (`cd frontend && npm.cmd run build`)
+- **Result**: Exited `0` cleanly (`/` dynamic SSR, `/enquiry` static SSG, `/login`, `/dashboard`, `/dashboard/leads/[id]`, `/dashboard/users`, `/api/public/enquiries`, `/api/crm/[...path]`, `/api/session/*`).
 
-## 14. Final Submission Checklist
-
-Official company submission items + supporting engineering checks:
-
-- [ ] **GitHub Repository Link**:
-  - Clean commit history (no `.env` secrets or `node_modules` committed).
-  - Root `README.md` with step-by-step setup, `.env.example`, migration, seed, and test commands.
-  - All `docs/` planning documents included.
-- [ ] **ER Diagram Image**:
-  - Exported high-resolution PNG or SVG showing all 4 tables (`users`, `leads`, `enquiries`, `lead_stage_history`), primary keys, foreign keys, unique constraints, and cardinalities.
-- [ ] **Test-Run Screenshot**:
-  - Clear terminal screenshot showing `npm test` executing all Jest + Supertest suites and passing with zero failures/skips.
-- [ ] **Deliverable Verification**:
-  - [ ] Duplicate-lead detection rules documented (`docs/03-database-and-deduplication.md`) and tested.
-  - [ ] Pipeline stages (`NEW`..`LOST`) with immutable history implemented and tested.
-  - [ ] Role-based access (`ADMIN`, `SALES_STAFF`, `Public`) enforced and tested.
-  - [ ] Public pages (`/`, `/enquiry`) verified using SSR/SSG for SEO.
-  - [ ] Database migrations and `prisma/seed.js` run cleanly on a fresh database.
+### 14.4 Evidence Screenshot Limitation
+Because automated CLI verification runs in headless PowerShell subshells without an interactive desktop terminal window, terminal PNG screenshots cannot be captured automatically without desktop disruption. Exact manual capture instructions for `backend-test-results.png`, `full-stack-e2e-results.png`, and `production-build-results.png` are provided in [docs/evidence/README.md](./evidence/README.md).
 
 ---
 
-## 15. Missing Requirements, Assumptions & Technical Risks
+## 15. Requirements Traceability Matrix
 
-### 15.1 Missing Requirements & Assumptions (To Confirm Before/During Phase 1)
-1. **Definition of "Permitted Leads" for Sales Staff**:
-   - *Gap*: The brief states Sales Staff can *"View and manage permitted leads"* without defining the exact rule.
-   - *Assumption*: Sales Staff can view and manage leads **assigned to them** (`assignedToId === user.id`), and leads created by Sales Staff are auto-assigned to them. Unassigned website leads are triaged and assigned by an Admin.
-2. **Phone Number Country Scope**:
-   - *Gap*: No country or phone format was specified for the supermarket chain.
-   - *Assumption*: Configurable `DEFAULT_COUNTRY_CODE` (e.g., `91` for India or `1` for US) in `.env` so 10-digit local numbers normalize consistently with international `+` inputs.
-3. **Pipeline Stage Transition Order**:
-   - *Gap*: The brief does not state whether stages must move strictly forward (`New -> Contacted -> Interested`) or allow skipping/reopening (e.g., `New -> Lost` or `Lost -> Contacted`).
-   - *Assumption*: Allow flexible transitions between any two *different* stages (as long as `fromStage !== toStage`) so staff can mark a cold lead `LOST` immediately or reopen a `LOST` lead if the customer returns.
-4. **Duplicate Lead Behaviour**:
-   - *Gap*: The brief asks for *"documented duplicate-lead detection rules"* without specifying whether duplicates should be rejected (`409`) or merged.
-   - *Assumption*: Merge repeat enquiries into the existing `Lead` via the `enquiries` table (no duplicate `Lead` created, no customer message lost), and return `409 Conflict` only on cross-lead phone/email collisions.
+| Internship Requirement | Implemented Functionality | Key Source Files | Automated Test / Build Evidence | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| **Multi-source lead capture** | Public `/enquiry` (`WEBSITE`) + Staff lead/follow-up (`WEBSITE`, `PHONE`, `WHATSAPP`, `STORE_VISIT`) | `backend/src/routes/public.routes.js`, `lead.routes.js`, `lead.service.js`, `frontend/src/components/EnquiryForm.jsx`, `DashboardClient.jsx`, `LeadDetailClient.jsx` | `publicEnquiry.test.js`, `leads.test.js`, `scripts/e2e-verify.js` | Complete |
+| **Lead duplicate detection rules** | Deterministic phone/email normalization, unique index + `FOR UPDATE` + `P2002` recovery, `409` non-PII conflict, soft-deleted returning restore | `backend/src/utils/normalize.js`, `backend/src/services/lead.service.js`, `docs/03-database-and-deduplication.md` | `normalize.test.js`, `publicEnquiry.test.js`, `leads.test.js`, `customerRemovalAndNotifications.test.js` | Complete |
+| **Sales pipeline stages & stage history** | `NEW`, `CONTACTED`, `INTERESTED`, `NEGOTIATION`, `WON`, `LOST` + immutable `lead_stage_history` table & UI view | `backend/prisma/schema.prisma`, `lead.service.js` (`updateLeadStage`, `getLeadHistory`, `removeLead`), `LeadDetailClient.jsx` | `pipeline.test.js`, `customerRemovalAndNotifications.test.js` | Complete |
+| **Role-based access control (RBAC)** | `ADMIN`, `SALES_STAFF`, `PUBLIC` enforcement across routes, lead scoping, staff lifecycle, customer deletion & notification redaction | `role.middleware.js`, `auth.middleware.js`, `user.routes.js`, `lead.routes.js`, `notification.routes.js`, `notification.service.js` | `auth.test.js`, `users.test.js`, `leads.test.js`, `pipeline.test.js`, `customerRemovalAndNotifications.test.js` | Complete |
+| **Relational DB schema & migrations** | 5 normalized tables, enums, FKs, indexes, `leads_at_least_one_contact_chk`, 3 SQL migrations | `backend/prisma/schema.prisma`, `backend/prisma/migrations/*` | `prisma migrate status`, `health.test.js`, `docs/diagrams/ER-Diagram.png` | Complete |
+| **Authenticated REST APIs with validation** | JWT HS256 Auth (`crm_session` `HttpOnly` BFF proxy + CSRF) + Zod validation on all inputs | `validate.middleware.js`, `validators/*.js`, `jwt.js`, `frontend/src/app/api/crm/[...path]/route.js` | `auth.test.js`, `rateLimit.test.js`, `envAndJwt.test.js`, all integration suites | Complete |
+| **Automated tests & seed data** | 10 Jest suites (61 tests), 7/7 E2E script, idempotent `backend/prisma/seed.js` | `backend/tests/*`, `backend/prisma/seed.js`, `scripts/e2e-verify.js` | `npm.cmd run test:coverage` (61/61 pass), `node scripts/e2e-verify.js` (7/7 pass) | Complete |
+| **SSR or SSG for public pages** | `/` rendered via **SSR** (`force-dynamic`); `/enquiry` rendered via **SSG** (`○ Static`) with SEO metadata & `robots.js` | `frontend/src/app/page.js`, `frontend/src/app/enquiry/page.js`, `frontend/src/app/robots.js` | `npm.cmd run build`, `scripts/e2e-verify.js` Check 1 | Complete |
+| **Deliverable: ER diagram image** | Exported ER diagram PNG/SVG + editable Mermaid source | `docs/diagrams/ER-Diagram.png`, `.svg`, `.mmd` | Verified visually via image inspection | Complete |
+| **Deliverable: Test-run screenshot** | Verified automated metrics logged; manual desktop terminal screenshot guide documented | `docs/evidence/README.md` | Manual capture pending on host desktop terminal | Pending manual capture |
+| **Deliverable: GitHub repository link** | Clean local Git history ready; push intentionally deferred pending user approval | Repository root + `.gitignore` | Local Git commit verified clean | Pending user push approval |
 
-### 15.2 Technical Risks & Local Environment Observations
-1. **Local Tools Check (Observed During Workspace Inspection)**:
-   - Node.js (`v20.18.0`) and npm (`10.8.2`) are installed and ready.
-   - **`git` and `psql` were not found in the Windows PowerShell `PATH`**.
-   - *Mitigation*: Before starting Phase 1, verify whether Git and PostgreSQL are installed in custom directories (and add them to `PATH`) or install Git for Windows and PostgreSQL locally so we can run migrations, tests, and push to GitHub.
-2. **`bcrypt` Native Compilation on Windows**:
-   - *Risk*: `bcrypt` uses native C++ bindings (`node-gyp`), which can fail to install on Windows if Visual Studio C++ Build Tools / Python are missing.
-   - *Mitigation*: We will test installing `bcrypt` first (since it is in the specified stack). If Windows lacks C++ build tools, `bcrypt` prebuilt binaries on Node 20 usually work, or we can troubleshoot/fall back cleanly if needed with your approval.
-3. **CommonJS vs. ESM with Jest**:
-   - *Risk*: Modern Express/Prisma tutorials sometimes mix ESM (`import/export`) with Jest, causing confusing `SyntaxError: Cannot use import statement outside a module` errors for beginners.
-   - *Mitigation*: Use **CommonJS (`require`/`module.exports`)** across `backend/` so Express, Prisma, Zod, Jest, and Supertest work out of the box without experimental flags.
-4. **Next.js SSR/SSG vs. Client Components**:
-   - *Risk*: Beginners often put `'use client'` at the top of `page.js`, accidentally disabling SSR/SSG SEO rendering.
-   - *Mitigation*: Keep `src/app/page.js` and `src/app/enquiry/page.js` as Server Components and isolate `'use client'` strictly to `src/components/EnquiryForm.jsx`.
+---
+
+## 16. Security Verification & Known Findings
+
+### 16.1 Known Dependency Vulnerability Findings (Honestly Documented)
+Dependency versions (`prisma@6.19.3`, `@prisma/client@6.19.3`, `jest@^30.5.2`) were preserved intentionally; this project is **not** claimed to be vulnerability-free.
+
+1. **Frontend (`frontend/`)**: **0** vulnerabilities (`npm.cmd audit --json` & `--omit=dev`).
+2. **Backend Production Audit (`npm.cmd audit --omit=dev`)**: **4 high** severity findings via `prisma@6.19.3`:
+   - `deepmerge-ts` (`7.1.5`, `<8.0.0`, High, `GHSA-ggr8-5vv4-36mx`): `prisma@6.19.3 -> @prisma/config@6.19.3 -> deepmerge-ts`.
+   - `effect` (`3.21.0`, `<=3.22.0`, High, `GHSA-7589-6fvf-x4pw`): `prisma@6.19.3 -> @prisma/config@6.19.3 -> effect`.
+   - `@prisma/config` (`6.19.3`) & `prisma` (`6.19.3`): flagged transitively; included under `--omit=dev` because `@prisma/client@6.19.3` lists `"peerDependencies": { "prisma": "*" }` cleanly as non-optional in `package-lock.json` even though `prisma` is declared in `devDependencies`.
+   - **Runtime Exposure**: Express runtime (`backend/src/`) imports only `@prisma/client` via `src/config/prisma.js` and never loads `prisma` CLI or `@prisma/config`. Untrusted user requests cannot reach these packages.
+3. **Backend Development Audit (`devDependencies`)**: **18 moderate** findings under `jest@^30.5.2` (test runner & coverage only):
+   - `glob <=14.0.5` (`GHSA-3g3m-2fjr-6pw4`, `GHSA-qxr8-q827-836c`, `GHSA-c6wh-w8c3-cv3g`) and `minimatch 7.0.0 - 11.0.7` (`GHSA-g3hv-75wg-m249`, `GHSA-c859-jr93-m5j4`) across 16 Jest/Istanbul packages (`@jest/*`, `babel-jest`, `babel-plugin-istanbul`, `jest*`, `test-exclude`). Never included in production runtime.
+4. **Recommended Future Remediation**:
+   - In production builds/containers, run `prisma generate` + `prisma migrate deploy` in a build/release stage and omit `prisma` CLI from final runtime containers (`--omit=dev --legacy-peer-deps` after copying generated client artifacts).
+   - Schedule an explicit Prisma 7 (`7.10.1+` + `prisma.config.ts`) upgrade and Jest upstream dependency update after Phase 8 planning approval.
+
+### 16.2 HTTP Headers & Production Hosting Requirements
+- **Configured HTTP Security Headers**:
+  - **Express ([backend/src/app.js](../backend/src/app.js))**: `app.disable('x-powered-by')`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Cross-Origin-Resource-Policy: same-site`.
+  - **Next.js ([frontend/next.config.js](../frontend/next.config.js))**: `poweredByHeader: false`, plus `Cross-Origin-Opener-Policy: same-origin` and `Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'`.
+- **Production Deployment Requirements (Not Yet Deployed)**:
+  - **HTTPS & Cookies**: Serve behind TLS termination and set `COOKIE_SECURE=true` (or forward `X-Forwarded-Proto: https`) so `crm_session` and `crm_csrf` enforce the `Secure` attribute.
+  - **`trust proxy`**: Currently omitted until the exact reverse-proxy / cloud architecture is confirmed; configure `app.set('trust proxy', 1)` (or exact hop count) before production launch so rate limiting reads client IPs accurately.
+  - **Environment Isolation**: Configure production-strong `JWT_SECRET` (64+ hex bytes), strict `CORS_ORIGIN`, `API_URL`, and least-privilege `DATABASE_URL`.
+
+---
+
+## 17. Final Internship Submission Checklist
+
+- [x] **Clean Git Repository**: Excludes `.env`, `.env.local`, `.env.test`, SQL backups, `node_modules/`, `.next/`, and `coverage/`; complete `README.md` and `docs/`.
+- [x] **Database ER Diagram**: `docs/diagrams/ER-Diagram.png`, `.svg`, `.mmd` verified readable and matching Prisma schema + migrations.
+- [x] **System Architecture Diagram**: `docs/diagrams/Architecture-Diagram.png`, `.svg`, `.mmd` verified readable.
+- [x] **Website Screenshots (8 Demo Screens)**: Captured from isolated test environment with fictional data in `docs/screenshots/`.
+- [x] **All Core & Extended Tests Passing**: 61/61 backend tests (10/10 suites, `95.48%` statements / `100%` functions), 7/7 E2E checks, and Next.js production build verified.
+- [ ] **Manual Terminal Test Screenshots**: Capture `backend-test-results.png`, `full-stack-e2e-results.png`, and `production-build-results.png` into `docs/evidence/` per [docs/evidence/README.md](./evidence/README.md).
+- [ ] **GitHub Repository Creation & Push**: Pending user approval before creating remote GitHub repository, pushing commits, and submitting link to portal.

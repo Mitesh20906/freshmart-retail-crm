@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="760" viewBox="0 0 1440 760" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">FreshMart Retail Lead and CRM System Architecture</title>
+  <desc id="arch-desc">Flow diagram showing Public Customer, Admin, Sales Staff, Next.js Frontend and BFF, Express REST API, Prisma ORM, and PostgreSQL Database including authentication and notification flows.</desc>
+  <defs>
+    <style>
+      .bg { fill: #ffffff; }
+      .title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 22px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13px; fill: #475569; }
+      .zone { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.5; rx: 10; }
+      .zone-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 14px; font-weight: 700; fill: #166534; }
+      .box { fill: #ffffff; stroke: #334155; stroke-width: 1.4; rx: 8; }
+      .actor { fill: #f0fdf4; stroke: #15803d; stroke-width: 1.6; rx: 8; }
+      .db { fill: #ffffff; stroke: #0f172a; stroke-width: 1.6; rx: 8; }
+      .box-title { font-family: 'Segoe UI', Arial, sans-serif; font-size: 13.5px; font-weight: 700; fill: #0f172a; }
+      .box-sub { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11.5px; fill: #334155; }
+      .arrow { fill: none; stroke: #1e293b; stroke-width: 1.8; }
+      .arrow-dashed { fill: none; stroke: #15803d; stroke-width: 1.6; stroke-dasharray: 6,4; }
+      .lbl-box { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1; rx: 4; }
+      .lbl { font-family: 'Segoe UI', Arial, sans-serif; font-size: 11px; font-weight: 600; fill: #1e293b; }
+      .footer { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.2; rx: 8; }
+    </style>
+    <marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e293b" />
+    </marker>
+    <marker id="head-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d" />
+    </marker>
+  </defs>
+
+  <rect width="1440" height="760" class="bg" />
+  <text x="36" y="42" class="title">FreshMart Retail Lead &amp; CRM — System Architecture Diagram</text>
+  <text x="36" y="64" class="subtitle">Verified Request, Authentication (HttpOnly JWT + CSRF), Deduplication, Notification &amp; PostgreSQL Data Flow</text>
+
+  <!-- COLUMN 1: USERS -->
+  <g transform="translate(36, 120)">
+    <rect width="230" height="170" class="actor" />
+    <text x="115" y="34" text-anchor="middle" class="box-title">Public Customer</text>
+    <text x="115" y="56" text-anchor="middle" class="box-sub">Browser / Search Crawler</text>
+    <line x1="20" y1="72" x2="210" y2="72" stroke="#bbf7d0" />
+    <text x="115" y="96" text-anchor="middle" class="box-sub">Visits / (SSR) &amp; /enquiry (SSG)</text>
+    <text x="115" y="116" text-anchor="middle" class="box-sub">Submits enquiry (No login)</text>
+    <text x="115" y="136" text-anchor="middle" class="box-sub">Receives privacy-safe 201 OK</text>
+  </g>
+
+  <g transform="translate(36, 360)">
+    <rect width="230" height="210" class="actor" />
+    <text x="115" y="34" text-anchor="middle" class="box-title">Admin &amp; Sales Staff</text>
+    <text x="115" y="56" text-anchor="middle" class="box-sub">Authenticated Browsers</text>
+    <line x1="20" y1="72" x2="210" y2="72" stroke="#bbf7d0" />
+    <text x="115" y="96" text-anchor="middle" class="box-sub">Admin: All leads, assign, remove</text>
+    <text x="115" y="116" text-anchor="middle" class="box-sub">customer &amp; manage staff</text>
+    <text x="115" y="140" text-anchor="middle" class="box-sub">Sales Staff: Assigned leads,</text>
+    <text x="115" y="160" text-anchor="middle" class="box-sub">follow-ups &amp; stage transitions</text>
+    <text x="115" y="184" text-anchor="middle" class="box-sub">30s NotificationBell polling</text>
+  </g>
+
+  <!-- COLUMN 2: NEXT.JS FRONTEND & BFF -->
+  <g transform="translate(335, 100)">
+    <rect width="340" height="490" class="zone" />
+    <text x="18" y="28" class="zone-title">Next.js 16 Frontend &amp; BFF (Port 3000)</text>
+
+    <rect x="20" y="50" width="300" height="105" class="box" />
+    <text x="170" y="76" text-anchor="middle" class="box-title">Public Pages &amp; SEO Layer</text>
+    <text x="170" y="98" text-anchor="middle" class="box-sub">/ (SSR force-dynamic) &amp; /enquiry (SSG)</text>
+    <text x="170" y="118" text-anchor="middle" class="box-sub">Security Headers + CSP + robots.js</text>
+    <text x="170" y="138" text-anchor="middle" class="box-sub">EnquiryForm posts to /api/public/enquiries</text>
+
+    <rect x="20" y="180" width="300" height="120" class="box" />
+    <text x="170" y="206" text-anchor="middle" class="box-title">CRM Dashboard &amp; Notification UI</text>
+    <text x="170" y="228" text-anchor="middle" class="box-sub">/login (SSR redirect) &amp; /dashboard/*</text>
+    <text x="170" y="248" text-anchor="middle" class="box-sub">NotificationBell, LeadDetailClient,</text>
+    <text x="170" y="268" text-anchor="middle" class="box-sub">DashboardClient (New badge &amp; Remove modal)</text>
+    <text x="170" y="288" text-anchor="middle" class="box-sub">UsersClient (Staff management)</text>
+
+    <rect x="20" y="325" width="300" height="145" class="box" />
+    <text x="170" y="351" text-anchor="middle" class="box-title">Next.js Route Handlers (BFF Proxy)</text>
+    <text x="170" y="373" text-anchor="middle" class="box-sub">POST /api/public/enquiries</text>
+    <text x="170" y="393" text-anchor="middle" class="box-sub">POST /api/session/login|logout, GET /me</text>
+    <text x="170" y="413" text-anchor="middle" class="box-sub">/api/crm/[...path] (allowlist + CSRF verify)</text>
+    <text x="170" y="435" text-anchor="middle" class="box-sub">HttpOnly crm_session + crm_csrf cookies</text>
+    <text x="170" y="455" text-anchor="middle" class="box-sub">Attaches Bearer JWT server-side</text>
+  </g>
+
+  <!-- COLUMN 3: EXPRESS REST API -->
+  <g transform="translate(755, 100)">
+    <rect width="340" height="490" class="zone" />
+    <text x="18" y="28" class="zone-title">Express.js 5 REST API (Port 5000)</text>
+
+    <rect x="20" y="50" width="300" height="115" class="box" />
+    <text x="170" y="76" text-anchor="middle" class="box-title">Middleware &amp; Security Guards</text>
+    <text x="170" y="98" text-anchor="middle" class="box-sub">HTTP Security Headers &amp; Restricted CORS</text>
+    <text x="170" y="118" text-anchor="middle" class="box-sub">Rate Limiters (Login 15/15m, Enquiry 20/15m)</text>
+    <text x="170" y="138" text-anchor="middle" class="box-sub">JWT Verify + Active DB Check + RBAC</text>
+    <text x="170" y="156" text-anchor="middle" class="box-sub">Zod Request Validation (body/params/query)</text>
+
+    <rect x="20" y="185" width="300" height="100" class="box" />
+    <text x="170" y="211" text-anchor="middle" class="box-title">REST Route Controllers</text>
+    <text x="170" y="233" text-anchor="middle" class="box-sub">/api/health, /api/health/db, /api/public</text>
+    <text x="170" y="253" text-anchor="middle" class="box-sub">/api/auth, /api/users, /api/leads</text>
+    <text x="170" y="273" text-anchor="middle" class="box-sub">/api/notifications</text>
+
+    <rect x="20" y="305" width="300" height="165" class="box" />
+    <text x="170" y="331" text-anchor="middle" class="box-title">Core Business Services</text>
+    <text x="170" y="353" text-anchor="middle" class="box-sub">auth.service &amp; user.service (bcrypt + soft-del)</text>
+    <text x="170" y="375" text-anchor="middle" class="box-sub">lead.service: phone/email normalization,</text>
+    <text x="170" y="395" text-anchor="middle" class="box-sub">P2002 + FOR UPDATE deduplication, returning</text>
+    <text x="170" y="415" text-anchor="middle" class="box-sub">customer restore, stage history &amp; sorting</text>
+    <text x="170" y="437" text-anchor="middle" class="box-sub">notification.service: role alerts, eventKey</text>
+    <text x="170" y="457" text-anchor="middle" class="box-sub">dedup &amp; privacy redaction on lost access</text>
+  </g>
+
+  <!-- COLUMN 4: PRISMA + POSTGRESQL -->
+  <g transform="translate(1165, 160)">
+    <rect width="235" height="370" class="zone" />
+    <text x="18" y="28" class="zone-title">Data Layer</text>
+
+    <rect x="18" y="52" width="199" height="105" class="box" />
+    <text x="117" y="78" text-anchor="middle" class="box-title">Prisma ORM 6.19.3</text>
+    <text x="117" y="100" text-anchor="middle" class="box-sub">Parameterized Queries</text>
+    <text x="117" y="120" text-anchor="middle" class="box-sub">$transaction + FOR UPDATE</text>
+    <text x="117" y="140" text-anchor="middle" class="box-sub">Schema &amp; SQL Migrations</text>
+
+    <rect x="18" y="190" width="199" height="160" class="db" />
+    <text x="117" y="218" text-anchor="middle" class="box-title">PostgreSQL 17</text>
+    <text x="117" y="240" text-anchor="middle" class="box-sub">users</text>
+    <text x="117" y="260" text-anchor="middle" class="box-sub">leads (UNIQUE phone/email)</text>
+    <text x="117" y="280" text-anchor="middle" class="box-sub">enquiries</text>
+    <text x="117" y="300" text-anchor="middle" class="box-sub">lead_stage_history</text>
+    <text x="117" y="320" text-anchor="middle" class="box-sub">notifications</text>
+    <text x="117" y="340" text-anchor="middle" class="box-sub">Port 5432 (dev &amp; test DBs)</text>
+  </g>
+
+  <!-- ARROWS -->
+  <path d="M 266 205 L 355 205" class="arrow" marker-end="url(#head)" />
+  <rect x="272" y="178" width="76" height="20" class="lbl-box" />
+  <text x="310" y="192" text-anchor="middle" class="lbl">SSR / SSG</text>
+
+  <path d="M 266 440 L 355 340" class="arrow" marker-end="url(#head)" />
+  <rect x="268" y="366" width="84" height="20" class="lbl-box" />
+  <text x="310" y="380" text-anchor="middle" class="lbl">Cookies+CSRF</text>
+
+  <!-- UI/Public -> BFF -->
+  <path d="M 655 210 L 668 210 L 668 475 L 655 475" class="arrow" marker-end="url(#head)" />
+  <path d="M 505 400 L 505 425" class="arrow" marker-end="url(#head)" />
+
+  <!-- BFF -> Express Security MW -->
+  <path d="M 655 495 L 718 495 L 718 205 L 775 205" class="arrow" marker-end="url(#head)" />
+  <rect x="665" y="228" width="102" height="34" class="lbl-box" />
+  <text x="716" y="242" text-anchor="middle" class="lbl">REST JSON</text>
+  <text x="716" y="256" text-anchor="middle" class="lbl">+ Bearer JWT</text>
+
+  <!-- Inside Express -->
+  <path d="M 925 265 L 925 285" class="arrow" marker-end="url(#head)" />
+  <path d="M 925 385 L 925 405" class="arrow" marker-end="url(#head)" />
+
+  <!-- Express -> Prisma -->
+  <path d="M 1075 490 L 1125 490 L 1125 265 L 1183 265" class="arrow" marker-end="url(#head)" />
+  <!-- Prisma -> Postgres -->
+  <path d="M 1282 317 L 1282 350" class="arrow" marker-end="url(#head)" />
+
+  <!-- Notification Polling Return Highlight -->
+  <path d="M 775 535 L 732 535 L 732 340 L 655 340" class="arrow-dashed" marker-end="url(#head-green)" />
+  <rect x="664" y="544" width="124" height="32" class="lbl-box" />
+  <text x="726" y="558" text-anchor="middle" class="lbl">Role-Scoped Alerts</text>
+  <text x="726" y="571" text-anchor="middle" class="lbl">&amp; Redacted Payload</text>
+
+  <!-- LEGEND FOOTER -->
+  <g transform="translate(36, 625)">
+    <rect width="1364" height="105" class="footer" />
+    <text x="18" y="26" class="box-title">Key Implemented Flows</text>
+    <text x="18" y="48" class="box-sub">1. Auth Flow: Staff credentials verified via /api/session/login -&gt; Express /api/auth/login (bcrypt + HS256 JWT) -&gt; HttpOnly crm_session + crm_csrf cookies stored by Next.js BFF.</text>
+    <text x="18" y="69" class="box-sub">2. Lead Capture &amp; Restoration: Public /enquiry posts to /api/public/enquiries -&gt; Express normalizes phone/email, merges repeat enquiries, restores soft-deleted customers as New/Unassigned, or blocks cross-lead conflicts (409).</text>
+    <text x="18" y="90" class="box-sub">3. Notification Flow: Mutations atomically insert deduplicated notifications (user_id, event_key) -&gt; NotificationBell polls /api/crm/notifications every 30s while visible; lost access redacts lead details dynamically.</text>
+  </g>
+</svg>

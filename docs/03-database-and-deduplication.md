@@ -1,226 +1,110 @@
-# Sections 7–8: Database Schema & Duplicate-Lead Detection Rules
+# Sections 7–8: Database Schema, Migrations, Deduplication & Restoration Rules
 
 ---
 
-## 7. Proposed Database Tables and Relationships
+## 7. Database Schema and Relationships
 
-### Official vs. Proposed Database Design
-- **Official Company Requirement**: Design a relational schema with proper relationships, foreign keys, constraints, migrations, pipeline stages with history, and seed data.
-- **Proposed Implementation Decision**: Use **4 normalized PostgreSQL tables** managed by **Prisma ORM** with integer primary keys (`SERIAL` / `autoincrement()`) for beginner-friendly debugging and clean REST URLs.
+### Entity-Relationship Diagram
 
-### Entity-Relationship (ER) Diagram
+![FreshMart PostgreSQL ER Diagram](./diagrams/ER-Diagram.png)
 
-> Note: When submitting Stage 1, you can export this Mermaid diagram to PNG/SVG (or generate one via a Prisma ER generator / dbdiagram.io) for the required **ER diagram image** deliverable.
+*(Editable sources: [`ER-Diagram.svg`](./diagrams/ER-Diagram.svg) · [`ER-Diagram.mmd`](./diagrams/ER-Diagram.mmd))*
 
-```mermaid
-erDiagram
-    USERS ||--o{ LEADS : "assigned_to (0..N)"
-    USERS ||--o{ LEADS : "created_by (0..N)"
-    USERS ||--o{ ENQUIRIES : "submitted_by (0..N)"
-    USERS ||--o{ LEAD_STAGE_HISTORY : "changed_by (0..N)"
-    LEADS ||--|{ ENQUIRIES : "has enquiries (1..N)"
-    LEADS ||--|{ LEAD_STAGE_HISTORY : "has stage history (1..N)"
+PostgreSQL (`17.x`) manages **5 normalized tables** via Prisma ORM (`6.19.3`, schema at [backend/prisma/schema.prisma](../backend/prisma/schema.prisma)) across three sequential SQL migrations:
+1. `20261202085101_init` — Initial `users`, `leads`, `enquiries`, `lead_stage_history` tables, enums, indexes, and `leads_at_least_one_contact_chk`.
+2. `20261208103129_add_user_soft_delete` — Added `deleted_at`, `deleted_by_id`, index `users_deleted_at_idx`, and self-referencing FK on `users`.
+3. `20261208113731_add_customer_removal_and_notifications` — Added `NotificationType` enum, `notifications` table + composite/dedup indexes, soft-delete/restoration/sorting fields on `leads`, `leads_deleted_at_last_enquiry_at_id_idx`, and `last_enquiry_at` backfill.
 
-    USERS {
-        int id PK
-        string name
-        string email UK
-        string password_hash
-        enum role "ADMIN | SALES_STAFF"
-        boolean is_active
-        datetime created_at
-        datetime updated_at
-    }
+---
 
-    LEADS {
-        int id PK
-        string full_name
-        string phone "nullable"
-        string normalized_phone UK "nullable"
-        string email "nullable"
-        string normalized_email UK "nullable"
-        enum primary_source "WEBSITE | PHONE | WHATSAPP | STORE_VISIT"
-        enum current_stage "NEW | CONTACTED | INTERESTED | NEGOTIATION | WON | LOST"
-        int assigned_to_id FK "nullable"
-        int created_by_id FK "nullable"
-        datetime created_at
-        datetime updated_at
-    }
-
-    ENQUIRIES {
-        int id PK
-        int lead_id FK
-        enum source "WEBSITE | PHONE | WHATSAPP | STORE_VISIT"
-        string message
-        int submitted_by_id FK "nullable"
-        datetime created_at
-    }
-
-    LEAD_STAGE_HISTORY {
-        int id PK
-        int lead_id FK
-        enum from_stage "nullable"
-        enum to_stage
-        int changed_by_id FK "nullable"
-        string note "nullable"
-        datetime changed_at
-    }
-```
-
-### Table-by-Table Breakdown
+### Table-by-Table Specification
 
 #### 1. `users`
-Stores staff accounts (`ADMIN` and `SALES_STAFF`). Public customers do **not** have user accounts.
-- `id`: Primary key (`Int`, auto-increment).
-- `name`: Full name of the staff member.
-- `email`: Unique lowercase login email (`UNIQUE`, `NOT NULL`).
-- `password_hash`: `bcrypt`-hashed password (`NOT NULL`).
-- `role`: Enum (`ADMIN`, `SALES_STAFF`).
-- `is_active`: Boolean (`default: true`). Used to disable ex-employees without breaking foreign-key history.
+Stores staff login accounts (`ADMIN` and `SALES_STAFF`). Public customers never create user accounts.
+- `id`: `SERIAL` primary key.
+- `name`: Display name (`NOT NULL`).
+- `email`: Lowercase login identifier (`UNIQUE`, `NOT NULL`). Reserved permanently even after soft deletion to prevent email impersonation.
+- `password_hash`: `bcrypt` hash (`cost = 10`). Never selected or returned in API responses.
+- `role`: `UserRole` enum (`ADMIN` | `SALES_STAFF`, default `SALES_STAFF`).
+- `is_active`: Boolean (`default: true`). Deactivated staff cannot log in or use existing tokens.
+- `deleted_at`, `deleted_by_id`: Nullable staff soft-delete audit columns (self-FK `users.id ON DELETE SET NULL`).
 - `created_at`, `updated_at`: Timestamps.
 
 #### 2. `leads`
-Represents **one unique customer lead** (deduplicated).
-- `id`: Primary key (`Int`, auto-increment).
-- `full_name`: Customer's display name (`NOT NULL`).
-- `phone`: Original phone number if provided (`NULL` allowed if email is present).
-- `normalized_phone`: Cleaned phone string used for deduplication (`UNIQUE`, `NULL` allowed if email is present).
-- `email`: Original email if provided (`NULL` allowed).
-- `normalized_email`: Lowercase trimmed email (`UNIQUE`, `NULL` allowed). *In PostgreSQL, multiple `NULL` values do not conflict on a `UNIQUE` index, which lets us keep email optional while still guaranteeing uniqueness when provided.*
-- **Database `CHECK` Constraint (`leads_at_least_one_contact_chk`)**: Because Prisma schema syntax does not natively declare SQL `CHECK` constraints, the initial SQL migration explicitly adds:
+Represents one unique, deduplicated customer record.
+- `id`: `SERIAL` primary key.
+- `full_name`: Customer display name (`NOT NULL`).
+- `phone`, `normalized_phone`: Optional contact phone (`normalized_phone` `UNIQUE` nullable).
+- `email`, `normalized_email`: Optional contact email (`normalized_email` `UNIQUE` nullable; PostgreSQL allows multiple `NULL`s).
+- **Database `CHECK` Constraint (`leads_at_least_one_contact_chk`)**:
   ```sql
-  ALTER TABLE "leads"
-  ADD CONSTRAINT "leads_at_least_one_contact_chk"
   CHECK (
     NULLIF(BTRIM("normalized_phone"), '') IS NOT NULL
     OR NULLIF(BTRIM("normalized_email"), '') IS NOT NULL
-  );
+  )
   ```
-  This guarantees at the PostgreSQL level that every `Lead` row has at least one non-empty normalized contact identifier (`normalized_phone` or `normalized_email`).
-- `primary_source`: First channel where this customer reached out (`WEBSITE`, `PHONE`, `WHATSAPP`, `STORE_VISIT`).
-- `current_stage`: Current pipeline stage (`NEW`, `CONTACTED`, `INTERESTED`, `NEGOTIATION`, `WON`, `LOST`, default `NEW`).
-- `assigned_to_id`: Optional foreign key to `users.id` (`ON DELETE SET NULL`). `NULL` when submitted by a public customer until an Admin assigns it.
-- `created_by_id`: Optional foreign key to `users.id` (`ON DELETE SET NULL`). `NULL` for public website submissions.
-- `created_at`, `updated_at`: Timestamps.
+- `primary_source`: `LeadSource` enum (`WEBSITE` | `PHONE` | `WHATSAPP` | `STORE_VISIT`).
+- `current_stage`: `PipelineStage` enum (`NEW` | `CONTACTED` | `INTERESTED` | `NEGOTIATION` | `WON` | `LOST`, default `NEW`).
+- `assigned_to_id`: Nullable FK to `users.id` (`ON DELETE SET NULL`). Automatically cleared on staff or customer soft removal.
+- `created_by_id`: Nullable FK to `users.id` (`NULL` for public website leads).
+- `deleted_at`, `deleted_by_id`, `last_removed_at`, `restored_at`: Soft-delete and returning-customer audit timestamps/attribution (`deleted_by_id` and `last_removed_at` remain preserved when a customer is restored).
+- `last_enquiry_at`: Timestamp (`NOT NULL`, updated on every public enquiry or staff follow-up) powering Latest Enquiry Sorting (`last_enquiry_at DESC, id DESC`).
+- **Indexes**: `leads_normalized_phone_key` (Unique), `leads_normalized_email_key` (Unique), `leads_assigned_to_id_idx`, `leads_current_stage_idx`, `leads_deleted_at_last_enquiry_at_id_idx`.
 
 #### 3. `enquiries`
-Stores **every individual enquiry message/visit** linked to a `Lead`.
-- Why a separate table? Because if a customer calls on Monday and messages on WhatsApp on Wednesday, we must **not** create two `Lead` rows—but we still want to keep both messages and both sources!
-- `id`: Primary key.
-- `lead_id`: Foreign key to `leads.id` (`ON DELETE CASCADE`, `NOT NULL`).
-- `source`: Channel for this specific enquiry (`WEBSITE`, `PHONE`, `WHATSAPP`, `STORE_VISIT`).
-- `message`: Enquiry notes or customer request text (`NOT NULL`).
-- `submitted_by_id`: Foreign key to `users.id` (`NULL` if submitted via public website).
+Stores every individual enquiry submission or follow-up linked to a `Lead`.
+- `id`: `SERIAL` primary key.
+- `lead_id`: FK to `leads.id` (`ON DELETE CASCADE`, `NOT NULL`).
+- `source`: `LeadSource` enum (`WEBSITE`, `PHONE`, `WHATSAPP`, `STORE_VISIT`).
+- `message`: Enquiry text (`NOT NULL`).
+- `submitted_by_id`: Nullable FK to `users.id` (`ON DELETE SET NULL`, `NULL` for public enquiries).
 - `created_at`: Timestamp.
 
 #### 4. `lead_stage_history`
-Immutable audit trail of every pipeline movement.
-- `id`: Primary key.
-- `lead_id`: Foreign key to `leads.id` (`ON DELETE CASCADE`, `NOT NULL`).
-- `from_stage`: Previous stage (`NULL` when the lead is first created in `NEW`).
-- `to_stage`: New stage (`NOT NULL`).
-- `changed_by_id`: Foreign key to `users.id` (`NULL` for initial `NEW` entry from public website).
-- `note`: Optional reason or comment (e.g., `"Customer requested weekly vegetable delivery quote"`).
-- `changed_at`: Timestamp (`default: now()`).
+Immutable audit trail of pipeline transitions, removals, and restorations.
+- `id`: `SERIAL` primary key.
+- `lead_id`: FK to `leads.id` (`ON DELETE CASCADE`, `NOT NULL`).
+- `from_stage`: Nullable `PipelineStage` (`NULL` on initial creation).
+- `to_stage`: `PipelineStage` (`NOT NULL`).
+- `changed_by_id`: Nullable FK to `users.id` (`ON DELETE SET NULL`).
+- `note`: Optional change description.
+- `changed_at`: Timestamp.
 
-### Indexes (For Fast Queries)
-- `leads.normalized_phone` (Unique Index)
-- `leads.normalized_email` (Unique Index)
-- `leads.assigned_to_id` (Index — speeds up Sales Staff "my leads" queries)
-- `leads.current_stage` (Index — speeds up pipeline filtering)
-- `enquiries.lead_id` (Index)
-- `lead_stage_history.lead_id` (Index)
+#### 5. `notifications`
+Persistent per-user notifications with read state and event deduplication.
+- `id`: `SERIAL` primary key.
+- `user_id`: FK to `users.id` (`ON DELETE CASCADE`, `NOT NULL`).
+- `type`: `NotificationType` enum (`NEW_CUSTOMER_ENQUIRY`, `REPEAT_CUSTOMER_ENQUIRY`, `RETURNING_CUSTOMER`, `SALES_STATUS_UPDATED`, `FOLLOW_UP_ADDED`, `LEAD_ASSIGNED`, `LEAD_REASSIGNED`, `LEAD_UNASSIGNED`, `CUSTOMER_REMOVED`).
+- `title`, `message`: Display content (server redacts customer identifiers on read if access was lost).
+- `lead_id`, `enquiry_id`: Nullable FKs (`ON DELETE SET NULL`).
+- `event_key`: Nullable string paired with `@@unique([userId, eventKey])` to guarantee idempotent notification writes.
+- `is_read`, `read_at`, `created_at`: Per-recipient read tracking.
+- **Indexes**: `(user_id, is_read, created_at DESC)`, `(user_id, lead_id, is_read)`, `(lead_id)`, `UNIQUE(user_id, event_key)`.
 
 ---
 
-## 8. Proposed Duplicate-Lead Detection Rules
+## 8. Duplicate-Lead Detection, Concurrency & Restoration Rules
 
-### Why Deduplication Matters
-Customers often contact the supermarket in slightly different ways:
-- Website form: `+91 98765-43210` and `Priya.Sharma@Gmail.com`
-- Phone call next day: `9876543210` and `priya.sharma@gmail.com`
+### Step 1: Deterministic Normalization (`backend/src/utils/normalize.js`)
+1. **`normalizePhone(rawPhone)`**:
+   - Returns `null` if omitted or whitespace.
+   - Strips spaces, hyphens (`-`), parentheses `()`, and dots (`.`). Validates optional leading `+` followed by digits only.
+   - Strips leading local `0` on 11-digit inputs without `+`.
+   - Prepends `DEFAULT_COUNTRY_CODE` (default `91`) on 10-digit local numbers without `+`.
+   - Rejects all-zero inputs or lengths outside `10–15` digits with `400 Bad Request`.
+2. **`normalizeEmail(rawEmail)`**:
+   - Converts omitted/blank email strings to `null` (preserving `NULL` uniqueness semantics).
+   - Trims, lowercases, and validates via Zod `.email()`.
 
-If we compared strings directly without normalization, the database would treat these as two different people.
+### Step 2: Matching & Conflict Decision Matrix
 
-### Step 1: Data Normalization Rules [Proposed]
-
-1. **Phone Normalization (`normalizePhone(rawPhone)`)**:
-   - Trim leading/trailing spaces.
-   - Remove all spaces, hyphens (`-`), parentheses `()`, and dots (`.`).
-   - Keep only digits (and a leading `+` if present, or standardize to digits-only if your supermarket operates in a single country).
-   - **Recommended simple deterministic rule**:
-     - Strip all non-digit characters (e.g., `"+91 98765-43210"` -> `"919876543210"`, `"(987) 654-3210"` -> `"9876543210"`).
-     - If a default country code (e.g., `91` or `1`) is configured via `DEFAULT_COUNTRY_CODE` and the number has 10 local digits, prepend the country code—or if stripping leading `0` leaves 10 digits, prepend `DEFAULT_COUNTRY_CODE`.
-     - Validate that the normalized phone has between **10 and 15 digits**; otherwise reject with `400 Bad Request`.
-     - *Example*: `"098765-43210"`, `"98765 43210"`, and `"+91 9876543210"` all normalize to `"919876543210"`.
-
-2. **Email Normalization (`normalizeEmail(rawEmail)`)**:
-   - If `rawEmail` is missing, `null`, or blank (`""` / `"   "`), store `null` (do **not** store `""`, so PostgreSQL unique constraint allows multiple leads without email).
-   - Otherwise, `rawEmail.trim().toLowerCase()`.
-   - Validate format with Zod `.email()`.
-
-### Step 2: Matching & Conflict Decision Matrix [Proposed]
-
-When an enquiry arrives with `(normalizedPhone, normalizedEmail)`:
-
-| Case | Match Found in `leads`? | System Action |
+| Scenario | Database Condition | System Action |
 | :--- | :--- | :--- |
-| **1. Completely New** | Neither `normalizedPhone` nor `normalizedEmail` exists. | Create a new `Lead` (`currentStage = 'NEW'`), create the first `Enquiry` row, and create the initial `LeadStageHistory` row (`fromStage: null, toStage: 'NEW'`). |
-| **2. Exact Phone or Email Match** | Matches **one** existing `Lead` (by phone, by email, or both pointing to the same `Lead`). | **Duplicate detected!** Do **not** create a new `Lead`. Create a new `Enquiry` row linked to that existing `Lead`. If the existing `Lead` had `normalizedEmail = null` and the new request provides an email not used by anyone else, enrich `email` and `normalizedEmail` on the existing `Lead`. |
-| **3. Cross-Lead Conflict (Approved Mandatory Rule)** | `normalizedPhone` matches **Lead A**, while `normalizedEmail` matches a **different Lead B** (`Lead A.id !== Lead B.id`). | **Do NOT automatically merge Lead A and Lead B**, and do **not** attach the enquiry to either lead blindly. Reject the conflicting submission safely with **`409 Conflict`** and a generic, non-revealing message that **never exposes existing customer information** (no lead IDs, names, emails, phone numbers, or assigned staff details). |
+| **1. New Active Lead** | Neither `normalizedPhone` nor `normalizedEmail` exists. | Inserts `Lead` (`NEW`), first `Enquiry`, initial `LeadStageHistory` (`null -> NEW`), and `NEW_CUSTOMER_ENQUIRY` notification (if public). Returns `201`. |
+| **2. Repeat Active Enquiry** | Phone and/or email match **one** active `Lead` (`deletedAt === null`). | Locks row (`FOR UPDATE`), appends new `Enquiry`, updates `lastEnquiryAt`, safely fills missing `email` if unused elsewhere (public callers cannot overwrite existing contact identifiers), and sends `REPEAT_CUSTOMER_ENQUIRY` or `FOLLOW_UP_ADDED`. |
+| **3. Cross-Lead Conflict** | `normalizedPhone` matches **Lead A** while `normalizedEmail` matches **Lead B** (`A.id !== B.id`). | Never merges leads or modifies records. Returns **`409 Conflict`** (`LEAD_CONTACT_CONFLICT` for staff; neutral message for public) with **zero PII**. |
+| **4. Returning Removed Customer** | Match finds a soft-deleted `Lead` (`deletedAt !== null`). | If **public submission**: restores `deletedAt: null`, sets `restoredAt`, resets `currentStage: 'NEW'` and `assignedToId: null`, preserves historical `deletedById`/`lastRemovedAt`, keeps all old enquiries + appends new `Enquiry`, logs `prevStage -> NEW` restoration in `lead_stage_history`, and sends `RETURNING_CUSTOMER` to active Admins.<br>If **staff submission**: rejected cleanly with `409 Conflict`. |
 
-### Cross-Lead Conflict Handling (Zero PII Exposure Rule)
-If an incoming request provides a `normalizedPhone` that matches **Lead A** and a `normalizedEmail` that matches a **different Lead B**:
-1. **No Auto-Merge**: The system **must never** automatically merge Lead A and Lead B or overwrite either lead's contact fields.
-2. **Staff API (`POST /api/leads`)**:
-   - Returns **`409 Conflict`** with a safe message:
-     ```json
-     {
-       "success": false,
-       "code": "LEAD_CONTACT_CONFLICT",
-       "message": "The provided phone number and email match two different existing records. Leads were not merged; please verify the customer's details or contact an administrator."
-     }
-     ```
-   - **Why no IDs or names?** Even an authenticated `SALES_STAFF` member might not have permission to view Lead A or Lead B, so returning lead IDs, names, or assigned staff would leak unauthorized customer information.
-3. **Public Enquiry API (`POST /api/public/enquiries`)**:
-   - Returns **`409 Conflict`** (or logs internally for manual review without modifying either lead) with a completely neutral message that does **not** confirm which field matched or reveal any existing customer data:
-     ```json
-     {
-       "success": false,
-       "message": "We could not process your enquiry with these contact details. Please contact our store team directly for assistance."
-     }
-     ```
-   - Neither Lead A nor Lead B is modified, and zero existing customer PII is exposed.
-
-### Step 3: API Response Behavior on Duplicate Detection [Proposed]
-- **Internal Staff API (`POST /api/leads`)**:
-  - Returns **`200 OK`** (instead of `201 Created`) with:
-    ```json
-    {
-      "success": true,
-      "isDuplicate": true,
-      "message": "Duplicate lead detected. Enquiry added to existing lead.",
-      "data": { "lead": { ... }, "enquiry": { ... } }
-    }
-    ```
-  - **Special RBAC Case**: What if `Sales Staff A` logs an enquiry for a customer whose existing `Lead` is assigned to `Sales Staff B`?
-    - The enquiry is safely recorded under the existing lead, and the API returns `{ isDuplicate: true, message: "Existing lead found (assigned to another staff member). Enquiry has been logged." }` **without** returning `Lead`'s private details if `Sales Staff A` does not have permission to view it.
-- **Public Enquiry API (`POST /api/public/enquiries`)**:
-  - **Privacy Rule**: Always returns **`201 Created`** (or `200 OK`) with a generic confirmation:
-    ```json
-    {
-      "success": true,
-      "message": "Thank you! Your enquiry has been received. Our team will contact you soon."
-    }
-    ```
-  - Why? Returning `"This phone number already exists in our CRM"` on a public unauthenticated form would let strangers probe whether someone is a customer (**account/lead enumeration vulnerability**).
-
-### Step 4: Handling Concurrent Requests Safely [Official Requirement]
-Suppose two browser tabs or two staff members submit the exact same customer phone number at the exact same millisecond:
-1. Both requests might run `SELECT` before either has finished `INSERT`.
-2. Both think "no duplicate exists" and try to `INSERT` into `leads`.
-3. **Database Protection**: PostgreSQL has `UNIQUE` constraints on `leads.normalized_phone` and `leads.normalized_email`. Only **one** `INSERT` can succeed.
-4. **Application Recovery**:
-   - The second transaction fails with Prisma error code **`P2002`** (Unique constraint failed).
-   - Our service catches `P2002`, re-runs the lookup inside a clean query/transaction, finds the winning `Lead` just created by Request 1, and attaches Request 2's `Enquiry` to it!
-   - Result: **Zero duplicate `Lead` rows** and **zero lost enquiries**, even under parallel load—which we will explicitly verify with a `Promise.all` Supertest concurrency test!
+### Step 3: Concurrency & Enumeration Protection
+- **Row-Level Locking + `P2002` Recovery**: `captureLeadOrEnquiry()` wraps operations in `prisma.$transaction()`, locks matched rows with `SELECT ... FOR UPDATE`, and catches PostgreSQL unique violations (`P2002`) up to 3 attempts so simultaneous requests (`Promise.all`) create **1** `Lead` and attach every `Enquiry`.
+- **Public Privacy Guarantee**: `POST /api/public/enquiries` always returns a generic `201 Created` message (`"Thank you! Your enquiry has been received. Our team will contact you soon."`) with zero `leadId` or `isDuplicate` disclosure.
