@@ -69,6 +69,12 @@ export default function DashboardClient({ user }) {
   });
 
   const [assigningLeadId, setAssigningLeadId] = useState(null);
+  const [notificationRefreshKey, setNotificationRefreshKey] = useState(0);
+
+  const removeDialogRef = useRef(null);
+  const [removeTarget, setRemoveTarget] = useState(null);
+  const [removingLead, setRemovingLead] = useState(false);
+  const [removeError, setRemoveError] = useState('');
 
   const activeSalesStaff = allSalesStaff.filter((s) => s.isActive);
 
@@ -277,9 +283,53 @@ export default function DashboardClient({ user }) {
       }
 
       setActionMsg({ type: 'success', text: `Assignment updated for ${lead.fullName}.` });
+      setNotificationRefreshKey((k) => k + 1);
       await fetchLeads();
     } finally {
       setAssigningLeadId(null);
+    }
+  }
+
+  function openRemoveModal(lead) {
+    setRemoveTarget(lead);
+    setRemoveError('');
+    removeDialogRef.current?.showModal();
+  }
+
+  function closeRemoveModal() {
+    if (removeDialogRef.current?.open) {
+      removeDialogRef.current.close();
+      removeDialogRef.current.returnValue = '';
+    }
+    setRemoveTarget(null);
+    setRemoveError('');
+  }
+
+  async function handleConfirmRemove() {
+    if (!removeTarget || removingLead) return;
+    setRemovingLead(true);
+    setRemoveError('');
+    setActionMsg(null);
+    try {
+      const res = await apiRequest(`/api/crm/leads/${removeTarget.id}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        setRemoveError(res.payload?.message || 'Unable to remove customer.');
+        return;
+      }
+      const removedName = removeTarget.fullName;
+      closeRemoveModal();
+      setActionMsg({
+        type: 'success',
+        text: `Customer "${removedName}" has been removed from the active dashboard. Historical enquiries and stage logs remain preserved.`,
+      });
+      setNotificationRefreshKey((k) => k + 1);
+      await Promise.all([fetchLeads(), fetchStats()]);
+    } catch {
+      setRemoveError('Network error while removing customer.');
+    } finally {
+      setRemovingLead(false);
     }
   }
 
@@ -294,6 +344,8 @@ export default function DashboardClient({ user }) {
       user={user}
       title={isAdmin ? 'Admin CRM Dashboard' : 'My Assigned Leads'}
       headerAction={addLeadButton}
+      notificationRefreshKey={notificationRefreshKey}
+      onNotificationsChanged={fetchLeads}
     >
       {/* Balanced KPI Summary: Total Leads + 6 Sales Stages */}
       <section aria-label="Lead pipeline statistics" className="kpi-layout">
@@ -490,14 +542,37 @@ export default function DashboardClient({ user }) {
                           </select>
                         </td>
                       )}
-                      <td data-label="Enquiries">{lead._count?.enquiries ?? 0}</td>
+                      <td data-label="Enquiries">
+                        <span className="enquiry-count-wrap">
+                          <span>{lead._count?.enquiries ?? 0}</span>
+                          {lead.unreadEnquiryCount > 0 && (
+                            <span
+                              className="enquiry-new-badge"
+                              title={`${lead.unreadEnquiryCount} unread customer enquiry`}
+                            >
+                              New
+                            </span>
+                          )}
+                        </span>
+                      </td>
                       <td data-label="Actions">
-                        <Link
-                          href={`/dashboard/leads/${lead.id}`}
-                          className="btn btn-secondary btn-sm"
-                        >
-                          View Details
-                        </Link>
+                        <div className="table-actions-row">
+                          <Link
+                            href={`/dashboard/leads/${lead.id}`}
+                            className="btn btn-secondary btn-sm"
+                          >
+                            View Details
+                          </Link>
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="btn btn-outline-danger btn-sm"
+                              onClick={() => openRemoveModal(lead)}
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -680,6 +755,66 @@ export default function DashboardClient({ user }) {
               </button>
             </div>
           </form>
+        </div>
+      </dialog>
+
+      {/* Accessible Confirm Customer Removal Modal */}
+      <dialog
+        ref={removeDialogRef}
+        className="crm-dialog"
+        aria-labelledby="remove-lead-title"
+        closedby="any"
+        onClose={() => {
+          if (removeDialogRef.current) removeDialogRef.current.returnValue = '';
+          setRemoveTarget(null);
+          setRemoveError('');
+        }}
+      >
+        <div className="crm-dialog-header">
+          <h1 id="remove-lead-title">Confirm Customer Removal</h1>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-label="Close Confirm Customer Removal dialog"
+            onClick={closeRemoveModal}
+            disabled={removingLead}
+          >
+            Close
+          </button>
+        </div>
+        <div className="crm-dialog-body">
+          {removeError && (
+            <div role="alert" className="alert alert-error">
+              {removeError}
+            </div>
+          )}
+          <p style={{ marginTop: 0 }}>
+            Remove <strong>{removeTarget?.fullName || 'this customer'}</strong> from the active CRM
+            dashboard?
+          </p>
+          <p className="meta-text" style={{ marginBottom: 0 }}>
+            Historical enquiries and sales stage history remain preserved. If this customer submits
+            a new enquiry later, their record will automatically restore as New and Unassigned.
+          </p>
+          <div className="crm-dialog-footer">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              autoFocus
+              onClick={closeRemoveModal}
+              disabled={removingLead}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={handleConfirmRemove}
+              disabled={removingLead}
+            >
+              {removingLead ? 'Removing...' : 'Remove Customer'}
+            </button>
+          </div>
         </div>
       </dialog>
     </DashboardShell>

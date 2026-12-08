@@ -16,12 +16,18 @@ describe('Integration: Health APIs & Dev/Test DB Isolation', () => {
     await prisma.$disconnect();
   });
 
-  test('GET /api/health returns HTTP 200', async () => {
+  test('GET /api/health returns HTTP 200 and security headers', async () => {
     const res = await request(app).get('/api/health');
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.data.status).toBe('ok');
+    expect(res.headers['x-powered-by']).toBeUndefined();
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
+    expect(res.headers['permissions-policy']).toBe('camera=(), microphone=(), geolocation=()');
+    expect(res.headers['cross-origin-resource-policy']).toBe('same-site');
   });
 
   test('GET /api/health/db verifies PostgreSQL connectivity and returns HTTP 200', async () => {

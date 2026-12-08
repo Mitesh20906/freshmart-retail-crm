@@ -5,8 +5,16 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { apiRequest } from '../lib/csrf-client';
 import { formatRole } from '../lib/format';
+import NotificationBell from './NotificationBell';
 
-export default function DashboardShell({ user, title, headerAction = null, children }) {
+export default function DashboardShell({
+  user,
+  title,
+  headerAction = null,
+  notificationRefreshKey = 0,
+  onNotificationsChanged,
+  children,
+}) {
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -161,6 +169,10 @@ export default function DashboardShell({ user, title, headerAction = null, child
 
           <div className="crm-topbar-actions">
             {headerAction}
+            <NotificationBell
+              refreshKey={notificationRefreshKey}
+              onNotificationsChanged={onNotificationsChanged}
+            />
             <span className="meta-text crm-user-badge">
               Signed in as <strong>{user?.name}</strong>
               {showRoleSuffix ? ` (${roleLabel})` : ''}

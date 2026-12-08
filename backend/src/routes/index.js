@@ -4,6 +4,7 @@ const publicRoutes = require('./public.routes');
 const authRoutes = require('./auth.routes');
 const userRoutes = require('./user.routes');
 const leadRoutes = require('./lead.routes');
+const notificationRoutes = require('./notification.routes');
 
 const router = express.Router();
 
@@ -54,5 +55,6 @@ router.use('/users', userRoutes);
 // Phase 4 public enquiry & lead management routes
 router.use('/public', publicRoutes);
 router.use('/leads', leadRoutes);
+router.use('/notifications', notificationRoutes);
 
 module.exports = router;

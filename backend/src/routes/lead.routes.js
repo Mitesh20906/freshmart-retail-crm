@@ -46,5 +46,11 @@ router.patch(
   leadController.updateStage
 );
 router.get('/:id/history', validate(leadIdParamSchema, 'params'), leadController.getHistory);
+router.delete(
+  '/:id',
+  requireRole('ADMIN'),
+  validate(leadIdParamSchema, 'params'),
+  leadController.remove
+);
 
 module.exports = router;

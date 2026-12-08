@@ -9,8 +9,6 @@ export const metadata = {
 };
 
 export default function PublicEnquiryPage() {
-  const publicApiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
-
   return (
     <div className="page-shell">
       <PublicNav />
@@ -23,7 +21,7 @@ export default function PublicEnquiryPage() {
           supplies. No customer account is needed.
         </p>
 
-        <EnquiryForm apiUrl={publicApiUrl} />
+        <EnquiryForm apiUrl="" />
       </main>
       <footer className="site-footer">
         <div className="site-footer-inner">

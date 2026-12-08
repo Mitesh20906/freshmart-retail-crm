@@ -23,6 +23,7 @@ export default function LeadDetailClient({ user, leadId }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [feedback, setFeedback] = useState(null);
+  const [notificationRefreshKey, setNotificationRefreshKey] = useState(0);
 
   // Status history collapsible state (collapsed by default)
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -91,6 +92,17 @@ export default function LeadDetailClient({ user, leadId }) {
 
       if (staffRes && staffRes.ok) {
         setAllSalesStaff(staffRes.payload?.data?.users || []);
+      }
+
+      try {
+        const readRes = await apiRequest(`/api/crm/notifications/lead/${leadId}/read`, {
+          method: 'PATCH',
+        });
+        if (readRes.ok) {
+          setNotificationRefreshKey((k) => k + 1);
+        }
+      } catch {
+        // Non-blocking: failing to mark notifications read must not break Lead Details view.
       }
     } catch {
       setLoadError('Network error while loading lead details.');
@@ -330,7 +342,11 @@ export default function LeadDetailClient({ user, leadId }) {
   const latestEnquiriesFirst = lead?.enquiries ? [...lead.enquiries].reverse() : [];
 
   return (
-    <DashboardShell user={user} title={`Lead #${leadId}`}>
+    <DashboardShell
+      user={user}
+      title={`Lead #${leadId}`}
+      notificationRefreshKey={notificationRefreshKey}
+    >
       <div className="lead-action-bar">
         <Link href="/dashboard" className="btn btn-secondary btn-sm">
           &larr; Back to Leads

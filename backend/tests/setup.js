@@ -17,7 +17,7 @@ async function assertTestDatabase() {
 async function resetTestDatabase() {
   await assertTestDatabase();
   await prisma.$executeRawUnsafe(
-    'TRUNCATE TABLE "lead_stage_history", "enquiries", "leads", "users" RESTART IDENTITY CASCADE'
+    'TRUNCATE TABLE "notifications", "lead_stage_history", "enquiries", "leads", "users" RESTART IDENTITY CASCADE'
   );
 }
 

@@ -8,7 +8,7 @@ import {
   isHttpsRequest,
 } from '../../../../lib/auth-server';
 
-const ALLOWED_TOP_SEGMENTS = new Set(['leads', 'users', 'auth']);
+const ALLOWED_TOP_SEGMENTS = new Set(['leads', 'users', 'auth', 'notifications']);
 
 async function proxyRequest(request, context) {
   const { path = [] } = await context.params;

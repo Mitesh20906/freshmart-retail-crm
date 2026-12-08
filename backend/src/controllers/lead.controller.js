@@ -99,7 +99,7 @@ async function update(req, res, next) {
 async function assign(req, res, next) {
   try {
     const { id } = req.validated.params;
-    const lead = await leadService.assignLead(id, req.body.assignedToId);
+    const lead = await leadService.assignLead(id, req.body.assignedToId, req.user);
     return res.status(200).json({
       success: true,
       message: 'Lead assignment updated successfully.',
@@ -152,6 +152,20 @@ async function addEnquiry(req, res, next) {
   }
 }
 
+async function remove(req, res, next) {
+  try {
+    const { id } = req.validated.params;
+    const result = await leadService.removeLead(id, req.user);
+    return res.status(200).json({
+      success: true,
+      message: 'Customer removed from active dashboard safely. Historical records preserved.',
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   create,
   list,
@@ -161,4 +175,5 @@ module.exports = {
   updateStage,
   getHistory,
   addEnquiry,
+  remove,
 };

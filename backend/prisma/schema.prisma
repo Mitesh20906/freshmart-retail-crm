@@ -29,6 +29,18 @@ enum PipelineStage {
   LOST
 }
 
+enum NotificationType {
+  NEW_CUSTOMER_ENQUIRY
+  REPEAT_CUSTOMER_ENQUIRY
+  RETURNING_CUSTOMER
+  SALES_STATUS_UPDATED
+  FOLLOW_UP_ADDED
+  LEAD_ASSIGNED
+  LEAD_REASSIGNED
+  LEAD_UNASSIGNED
+  CUSTOMER_REMOVED
+}
+
 model User {
   id           Int       @id @default(autoincrement())
   name         String
@@ -45,8 +57,10 @@ model User {
   deletedUsers       User[]             @relation("DeletedUsers")
   assignedLeads      Lead[]             @relation("AssignedLeads")
   createdLeads       Lead[]             @relation("CreatedLeads")
+  deletedLeads       Lead[]             @relation("DeletedLeads")
   submittedEnquiries Enquiry[]          @relation("SubmittedEnquiries")
   stageChanges       LeadStageHistory[] @relation("ChangedStageHistory")
+  notifications      Notification[]     @relation("UserNotifications")
 
   @@index([deletedAt])
   @@map("users")
@@ -63,16 +77,24 @@ model Lead {
   currentStage    PipelineStage @default(NEW) @map("current_stage")
   assignedToId    Int?          @map("assigned_to_id")
   createdById     Int?          @map("created_by_id")
+  deletedAt       DateTime?     @map("deleted_at")
+  deletedById     Int?          @map("deleted_by_id")
+  lastRemovedAt   DateTime?     @map("last_removed_at")
+  restoredAt      DateTime?     @map("restored_at")
+  lastEnquiryAt   DateTime      @default(now()) @map("last_enquiry_at")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
-  assignedTo   User?              @relation("AssignedLeads", fields: [assignedToId], references: [id], onDelete: SetNull)
-  createdBy    User?              @relation("CreatedLeads", fields: [createdById], references: [id], onDelete: SetNull)
-  enquiries    Enquiry[]
-  stageHistory LeadStageHistory[]
+  assignedTo    User?              @relation("AssignedLeads", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdBy     User?              @relation("CreatedLeads", fields: [createdById], references: [id], onDelete: SetNull)
+  deletedBy     User?              @relation("DeletedLeads", fields: [deletedById], references: [id], onDelete: SetNull)
+  enquiries     Enquiry[]
+  stageHistory  LeadStageHistory[]
+  notifications Notification[]
 
   @@index([assignedToId])
   @@index([currentStage])
+  @@index([deletedAt, lastEnquiryAt(sort: Desc), id(sort: Desc)])
   @@map("leads")
 }
 
@@ -84,8 +106,9 @@ model Enquiry {
   submittedById Int?       @map("submitted_by_id")
   createdAt     DateTime   @default(now()) @map("created_at")
 
-  lead        Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  submittedBy User? @relation("SubmittedEnquiries", fields: [submittedById], references: [id], onDelete: SetNull)
+  lead          Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  submittedBy   User?          @relation("SubmittedEnquiries", fields: [submittedById], references: [id], onDelete: SetNull)
+  notifications Notification[]
 
   @@index([leadId])
   @@map("enquiries")
@@ -105,4 +128,28 @@ model LeadStageHistory {
 
   @@index([leadId])
   @@map("lead_stage_history")
+}
+
+model Notification {
+  id        Int              @id @default(autoincrement())
+  userId    Int              @map("user_id")
+  type      NotificationType
+  title     String
+  message   String
+  leadId    Int?             @map("lead_id")
+  enquiryId Int?             @map("enquiry_id")
+  eventKey  String?          @map("event_key")
+  isRead    Boolean          @default(false) @map("is_read")
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  user    User     @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  lead    Lead?    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  enquiry Enquiry? @relation(fields: [enquiryId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, eventKey])
+  @@index([userId, isRead, createdAt(sort: Desc)])
+  @@index([userId, leadId, isRead])
+  @@index([leadId])
+  @@map("notifications")
 }
