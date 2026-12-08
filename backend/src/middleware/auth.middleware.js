@@ -24,6 +24,7 @@ async function authenticate(req, res, next) {
         email: true,
         role: true,
         isActive: true,
+        deletedAt: true,
         createdAt: true,
         updatedAt: true,
       },
@@ -31,6 +32,10 @@ async function authenticate(req, res, next) {
 
     if (!user) {
       throw new AppError('User account no longer exists.', 401);
+    }
+
+    if (user.deletedAt) {
+      throw new AppError('Account has been removed. Please contact an administrator.', 403);
     }
 
     if (!user.isActive) {
@@ -42,7 +47,8 @@ async function authenticate(req, res, next) {
       throw new AppError('Token role mismatch. Please log in again.', 401);
     }
 
-    req.user = user;
+    const { deletedAt, ...safeUser } = user;
+    req.user = safeUser;
     next();
   } catch (err) {
     next(err);

@@ -61,10 +61,10 @@ async function proxyRequest(request, context) {
     const data = await backendRes.json();
     const res = NextResponse.json(data, { status: backendRes.status });
 
-    const isDeactivated =
-      backendRes.status === 403 && /deactivated/i.test(data?.message || '');
+    const isRevokedSession =
+      backendRes.status === 403 && /deactivated|removed/i.test(data?.message || '');
 
-    if (backendRes.status === 401 || isDeactivated) {
+    if (backendRes.status === 401 || isRevokedSession) {
       const secure = isHttpsRequest(request);
       res.cookies.set(SESSION_COOKIE, '', { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 0 });
       res.cookies.set(CSRF_COOKIE, '', { httpOnly: false, sameSite: 'lax', secure, path: '/', maxAge: 0 });

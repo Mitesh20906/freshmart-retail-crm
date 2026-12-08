@@ -30,20 +30,25 @@ enum PipelineStage {
 }
 
 model User {
-  id           Int      @id @default(autoincrement())
+  id           Int       @id @default(autoincrement())
   name         String
-  email        String   @unique
-  passwordHash String   @map("password_hash")
-  role         UserRole @default(SALES_STAFF)
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at")
-  updatedAt    DateTime @updatedAt @map("updated_at")
+  email        String    @unique
+  passwordHash String    @map("password_hash")
+  role         UserRole  @default(SALES_STAFF)
+  isActive     Boolean   @default(true) @map("is_active")
+  deletedAt    DateTime? @map("deleted_at")
+  deletedById  Int?      @map("deleted_by_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
+  deletedBy          User?              @relation("DeletedUsers", fields: [deletedById], references: [id], onDelete: SetNull)
+  deletedUsers       User[]             @relation("DeletedUsers")
   assignedLeads      Lead[]             @relation("AssignedLeads")
   createdLeads       Lead[]             @relation("CreatedLeads")
   submittedEnquiries Enquiry[]          @relation("SubmittedEnquiries")
   stageChanges       LeadStageHistory[] @relation("ChangedStageHistory")
 
+  @@index([deletedAt])
   @@map("users")
 }
 

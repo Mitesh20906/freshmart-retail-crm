@@ -41,8 +41,23 @@ async function update(req, res, next) {
   }
 }
 
+async function remove(req, res, next) {
+  try {
+    const { id } = req.validated.params;
+    const result = await userService.removeUser(id, req.user.id);
+    return res.status(200).json({
+      success: true,
+      message: 'Staff account removed safely. Historical records preserved.',
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   list,
   create,
   update,
+  remove,
 };

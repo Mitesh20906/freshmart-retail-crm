@@ -23,5 +23,10 @@ router.patch(
   validate(updateUserSchema),
   userController.update
 );
+router.delete(
+  '/:id',
+  validate(userIdParamSchema, 'params'),
+  userController.remove
+);
 
 module.exports = router;

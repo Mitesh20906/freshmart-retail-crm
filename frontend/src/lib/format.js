@@ -44,5 +44,22 @@ export function formatStage(stage) {
 
 export function formatAssigneeLabel(assignedTo) {
   if (!assignedTo) return 'Unassigned';
+  if (assignedTo.deletedAt) return `${assignedTo.name} (Removed)`;
   return assignedTo.isActive === false ? `${assignedTo.name} (Inactive)` : assignedTo.name;
+}
+
+export function formatActorLabel(actor, fallback = 'Public Customer Enquiry') {
+  if (!actor) return fallback;
+  const roleLabel = formatRole(actor.role);
+  const name = actor.name || 'Staff';
+  const suffix =
+    roleLabel && !name.toLowerCase().includes(roleLabel.toLowerCase())
+      ? ` (${roleLabel})`
+      : '';
+  const statusTag = actor.deletedAt
+    ? ' (Removed)'
+    : actor.isActive === false
+      ? ' (Inactive)'
+      : '';
+  return `${name}${suffix}${statusTag}`;
 }

@@ -29,6 +29,12 @@ export default function UsersClient({ user }) {
   // Deactivation confirm modal state
   const confirmDialogRef = useRef(null);
   const [pendingDeactivate, setPendingDeactivate] = useState(null);
+
+  // Remove staff (soft delete) confirm modal state
+  const removeDialogRef = useRef(null);
+  const [pendingRemove, setPendingRemove] = useState(null);
+  const [removing, setRemoving] = useState(false);
+
   const [updatingId, setUpdatingId] = useState(null);
 
   const fetchUsers = useCallback(async () => {
@@ -74,6 +80,7 @@ export default function UsersClient({ user }) {
 
   async function handleCreateUser(event) {
     event.preventDefault();
+    if (creating) return;
     setModalError('');
 
     if (createForm.name.trim().length < 2) {
@@ -168,6 +175,55 @@ export default function UsersClient({ user }) {
     closeDeactivateModal();
     if (target) {
       await applyStatusToggle(target, false);
+    }
+  }
+
+  function openRemoveModal(staffMember) {
+    setPendingRemove(staffMember);
+    removeDialogRef.current?.showModal();
+  }
+
+  function closeRemoveModal() {
+    if (removeDialogRef.current?.open) {
+      removeDialogRef.current.close();
+      removeDialogRef.current.returnValue = '';
+    }
+    setPendingRemove(null);
+  }
+
+  async function confirmRemoveStaff() {
+    const target = pendingRemove;
+    if (!target || removing) return;
+    setRemoving(true);
+    setFeedback(null);
+
+    try {
+      const res = await apiRequest(`/api/crm/users/${target.id}`, {
+        method: 'DELETE',
+      });
+
+      closeRemoveModal();
+
+      if (!res.ok) {
+        setFeedback({
+          type: 'error',
+          text: res.payload?.message || 'Failed to remove staff account.',
+        });
+        return;
+      }
+
+      const unassignedCount = res.payload?.data?.unassignedLeadCount ?? 0;
+      setFeedback({
+        type: 'success',
+        text: `${target.name} has been removed. ${
+          unassignedCount > 0
+            ? `${unassignedCount} assigned lead${unassignedCount === 1 ? ' is' : 's are'} now Unassigned, and all historical records remain preserved.`
+            : 'Historical enquiries and status history remain preserved.'
+        }`,
+      });
+      await fetchUsers();
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -312,7 +368,7 @@ export default function UsersClient({ user }) {
                           aria-label={`Role for ${staff.name}`}
                           className="form-control"
                           style={{ minBlockSize: '38px', fontSize: '0.875rem' }}
-                          disabled={isSelf || updatingId === staff.id}
+                          disabled={isSelf || updatingId === staff.id || removing}
                           value={staff.role}
                           onChange={(e) => handleChangeRole(staff, e.target.value)}
                         >
@@ -328,16 +384,27 @@ export default function UsersClient({ user }) {
                         </span>
                       </td>
                       <td data-label="Actions">
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${
-                            staff.isActive ? 'btn-danger' : 'btn-secondary'
-                          }`}
-                          disabled={isSelf || updatingId === staff.id}
-                          onClick={() => handleStatusButtonClick(staff)}
-                        >
-                          {staff.isActive ? 'Deactivate' : 'Activate'}
-                        </button>
+                        <div className="filter-actions">
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${
+                              staff.isActive ? 'btn-danger' : 'btn-secondary'
+                            }`}
+                            disabled={isSelf || updatingId === staff.id || removing}
+                            onClick={() => handleStatusButtonClick(staff)}
+                          >
+                            {staff.isActive ? 'Deactivate' : 'Activate'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger"
+                            aria-label={`Remove ${staff.name}`}
+                            disabled={isSelf || updatingId === staff.id || removing}
+                            onClick={() => openRemoveModal(staff)}
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -517,6 +584,76 @@ export default function UsersClient({ user }) {
             </button>
             <button type="button" className="btn btn-danger" onClick={confirmDeactivate}>
               Confirm Deactivate
+            </button>
+          </div>
+        </div>
+      </dialog>
+
+      {/* Remove Staff (Soft Delete) Confirmation Native Accessible Modal */}
+      <dialog
+        ref={removeDialogRef}
+        className="crm-dialog"
+        aria-labelledby="confirm-remove-title"
+        closedby="closerequest"
+        onClose={() => {
+          if (removeDialogRef.current) removeDialogRef.current.returnValue = '';
+          setPendingRemove(null);
+        }}
+      >
+        <div className="crm-dialog-header">
+          <h1 id="confirm-remove-title">Confirm Staff Removal</h1>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-label="Close Remove Staff confirmation dialog"
+            onClick={closeRemoveModal}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="crm-dialog-body">
+          <p style={{ marginTop: 0 }}>
+            Are you sure you want to remove <strong>{pendingRemove?.name}</strong>?
+          </p>
+
+          <div className="alert alert-info" style={{ marginBottom: '0.85rem' }}>
+            Currently assigned leads:{' '}
+            <strong>{pendingRemove?._count?.assignedLeads ?? 0}</strong>
+          </div>
+
+          <ul style={{ margin: '0 0 0.75rem', paddingLeft: '1.25rem', fontSize: '0.92rem' }}>
+            <li>
+              Their CRM login access will be permanently revoked through the normal interface, and
+              any active session will end immediately.
+            </li>
+            <li>
+              All currently assigned customer leads will automatically become{' '}
+              <strong>Unassigned</strong> so an Admin can reassign them.
+            </li>
+            <li>
+              All previous customer enquiries and status history records created by this staff
+              member will be safely preserved.
+            </li>
+          </ul>
+
+          <div className="crm-dialog-footer">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              autoFocus
+              onClick={closeRemoveModal}
+              disabled={removing}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={confirmRemoveStaff}
+              disabled={removing}
+            >
+              {removing ? 'Removing Staff...' : 'Remove Staff'}
             </button>
           </div>
         </div>

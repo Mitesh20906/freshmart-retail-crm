@@ -12,6 +12,7 @@ const USER_SUMMARY_SELECT = {
   email: true,
   role: true,
   isActive: true,
+  deletedAt: true,
 };
 
 const LEAD_SUMMARY_INCLUDE = {
@@ -32,18 +33,25 @@ const LEAD_DETAIL_INCLUDE = {
   _count: { select: { enquiries: true, stageHistory: true } },
 };
 
-async function validateEligibleAssignee(db, assignedToId) {
+async function validateEligibleAssignee(tx, assignedToId) {
   if (assignedToId === undefined || assignedToId === null) {
     return null;
   }
 
-  const user = await db.user.findUnique({
-    where: { id: assignedToId },
-    select: { id: true, role: true, isActive: true },
-  });
+  const rows = await tx.$queryRaw`
+    SELECT id, role, is_active AS "isActive", deleted_at AS "deletedAt"
+    FROM "users"
+    WHERE id = ${assignedToId}
+    FOR UPDATE
+  `;
+  const user = rows[0];
 
   if (!user) {
     throw new AppError('Assigned staff user was not found.', 404);
+  }
+
+  if (user.deletedAt) {
+    throw new AppError('Cannot assign lead to a removed staff account.', 400);
   }
 
   if (!user.isActive) {
@@ -96,15 +104,6 @@ async function captureLeadOrEnquiry({
       assignedToId !== actor.id
     ) {
       throw new AppError('Sales staff cannot assign leads to other users.', 403);
-    }
-  }
-
-  let resolvedAssigneeForNewLead = null;
-  if (!isPublic) {
-    if (actor.role === 'SALES_STAFF') {
-      resolvedAssigneeForNewLead = actor.id;
-    } else if (actor.role === 'ADMIN') {
-      resolvedAssigneeForNewLead = await validateEligibleAssignee(prisma, assignedToId);
     }
   }
 
@@ -169,6 +168,15 @@ async function captureLeadOrEnquiry({
             lead,
             enquiry,
           };
+        }
+
+        let resolvedAssigneeForNewLead = null;
+        if (!isPublic) {
+          if (actor.role === 'SALES_STAFF') {
+            resolvedAssigneeForNewLead = actor.id;
+          } else if (actor.role === 'ADMIN') {
+            resolvedAssigneeForNewLead = await validateEligibleAssignee(tx, assignedToId);
+          }
         }
 
         const createdLead = await tx.lead.create({

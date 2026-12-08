@@ -41,6 +41,10 @@ async function loginUser({ email, password }) {
     throw new AppError('Invalid email or password.', 401);
   }
 
+  if (user.deletedAt) {
+    throw new AppError('Account has been removed. Please contact an administrator.', 403);
+  }
+
   if (!user.isActive) {
     throw new AppError('Account is deactivated. Please contact an administrator.', 403);
   }
