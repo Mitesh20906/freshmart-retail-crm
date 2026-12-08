@@ -18,7 +18,10 @@ export default function PublicNav() {
           <span className="brand-mark" aria-hidden="true">
             FM
           </span>
-          <span>FreshMart Supermarket</span>
+          <span>
+            <span>FreshMart Supermarket</span>
+            <span className="brand-sub">Neighbourhood Grocery &amp; Bulk Supply</span>
+          </span>
         </Link>
 
         <button

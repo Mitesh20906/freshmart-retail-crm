@@ -138,6 +138,20 @@ async function getHistory(req, res, next) {
   }
 }
 
+async function addEnquiry(req, res, next) {
+  try {
+    const { id } = req.validated.params;
+    const result = await leadService.addLeadEnquiry(id, req.body, req.user);
+    return res.status(201).json({
+      success: true,
+      message: 'Customer enquiry recorded successfully.',
+      data: result,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 module.exports = {
   create,
   list,
@@ -146,4 +160,5 @@ module.exports = {
   assign,
   updateStage,
   getHistory,
+  addEnquiry,
 };

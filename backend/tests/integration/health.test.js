@@ -32,10 +32,10 @@ describe('Integration: Health APIs & Dev/Test DB Isolation', () => {
     expect(res.body.data.database).toBe('connected');
   });
 
-  test('Tests execute against retail_crm_test without altering retail_crm_dev seed data', async () => {
+  test('Tests execute against retail_crm_test without altering retail_crm_dev records', async () => {
     await assertTestDatabase();
-    const testUserCount = await prisma.user.count();
-    expect(testUserCount).toBe(0);
+    const initialTestUsers = await prisma.user.count();
+    expect(initialTestUsers).toBe(0);
 
     const devEnv = dotenv.parse(
       fs.readFileSync(path.resolve(__dirname, '../../.env'), 'utf8')
@@ -44,23 +44,45 @@ describe('Integration: Health APIs & Dev/Test DB Isolation', () => {
       datasources: { db: { url: devEnv.DATABASE_URL } },
     });
 
-    try {
-      const [{ db_name }] = await devClient.$queryRaw`SELECT current_database() AS db_name`;
-      expect(db_name).toBe('retail_crm_dev');
-
-      const [users, leads, enquiries, history] = await Promise.all([
-        devClient.user.count(),
-        devClient.lead.count(),
-        devClient.enquiry.count(),
-        devClient.leadStageHistory.count(),
+    async function readSnapshot(client) {
+      const [{ db_name }] = await client.$queryRaw`SELECT current_database() AS db_name`;
+      const [users, leads, enquiries, history, userIds, leadIds] = await Promise.all([
+        client.user.count(),
+        client.lead.count(),
+        client.enquiry.count(),
+        client.leadStageHistory.count(),
+        client.user.findMany({ select: { id: true, isActive: true }, orderBy: { id: 'asc' } }),
+        client.lead.findMany({ select: { id: true, assignedToId: true }, orderBy: { id: 'asc' } }),
       ]);
+      return { db_name, users, leads, enquiries, history, userIds, leadIds };
+    }
 
-      expect({ users, leads, enquiries, history }).toEqual({
-        users: 3,
-        leads: 5,
-        enquiries: 7,
-        history: 15,
+    try {
+      const beforeDevSnapshot = await readSnapshot(devClient);
+      expect(beforeDevSnapshot.db_name).toBe('retail_crm_dev');
+      expect(beforeDevSnapshot.users).toBeGreaterThanOrEqual(3);
+      expect(beforeDevSnapshot.leads).toBeGreaterThanOrEqual(5);
+      expect(beforeDevSnapshot.enquiries).toBeGreaterThanOrEqual(7);
+      expect(beforeDevSnapshot.history).toBeGreaterThanOrEqual(15);
+
+      // Write and reset records exclusively inside retail_crm_test
+      const testLead = await prisma.lead.create({
+        data: {
+          fullName: 'Isolation Guard Test',
+          phone: '+919999988888',
+          normalizedPhone: '919999988888',
+          primarySource: 'WEBSITE',
+          currentStage: 'NEW',
+        },
       });
+      expect(await prisma.lead.count()).toBe(1);
+      expect(testLead.id).toBeGreaterThan(0);
+
+      await resetTestDatabase();
+      expect(await prisma.lead.count()).toBe(0);
+
+      const afterDevSnapshot = await readSnapshot(devClient);
+      expect(afterDevSnapshot).toEqual(beforeDevSnapshot);
     } finally {
       await devClient.$disconnect();
     }

@@ -138,4 +138,105 @@ describe('Integration: Admin Staff Management & RBAC', () => {
       .send({ name: 'Ghost' });
     expect(notFound.status).toBe(404);
   });
+
+  test('Newly created Sales Staff and Admin accounts log in cleanly and enforce status/role updates', async () => {
+    // 1. Create a new Sales Staff user
+    const createStaff = await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Kiran Sales',
+        email: '  KIRAN.SALES@test.freshmart.local ',
+        password: 'KiranStaff!Pass2026',
+        role: 'SALES_STAFF',
+      });
+    expect(createStaff.status).toBe(201);
+    const staffId = createStaff.body.data.user.id;
+
+    // 2. Create a new Admin user
+    const createAdmin = await request(app)
+      .post('/api/users')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        name: 'Meera Admin',
+        email: 'meera.admin@test.freshmart.local',
+        password: 'MeeraAdmin!Pass2026',
+        role: 'ADMIN',
+      });
+    expect(createAdmin.status).toBe(201);
+
+    // 3. Both newly created accounts log in using exact created credentials
+    const staffLogin = await request(app).post('/api/auth/login').send({
+      email: 'kiran.sales@test.freshmart.local',
+      password: 'KiranStaff!Pass2026',
+    });
+    expect(staffLogin.status).toBe(200);
+    expect(staffLogin.body.data.user.role).toBe('SALES_STAFF');
+    const kiranToken = staffLogin.body.data.token;
+
+    const adminLogin2 = await request(app).post('/api/auth/login').send({
+      email: 'meera.admin@test.freshmart.local',
+      password: 'MeeraAdmin!Pass2026',
+    });
+    expect(adminLogin2.status).toBe(200);
+    expect(adminLogin2.body.data.user.role).toBe('ADMIN');
+
+    // Verify new Admin can list staff users
+    const adminListRes = await request(app)
+      .get('/api/users')
+      .set('Authorization', `Bearer ${adminLogin2.body.data.token}`);
+    expect(adminListRes.status).toBe(200);
+
+    // 4. Wrong password rejected
+    const badPw = await request(app).post('/api/auth/login').send({
+      email: 'kiran.sales@test.freshmart.local',
+      password: 'WrongPassword!123',
+    });
+    expect(badPw.status).toBe(401);
+
+    // 5. Deactivate invalidates existing token & blocks login; Reactivate restores login
+    await request(app)
+      .patch(`/api/users/${staffId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: false });
+
+    const blockedMe = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${kiranToken}`);
+    expect(blockedMe.status).toBe(403);
+
+    const blockedLogin = await request(app).post('/api/auth/login').send({
+      email: 'kiran.sales@test.freshmart.local',
+      password: 'KiranStaff!Pass2026',
+    });
+    expect(blockedLogin.status).toBe(403);
+
+    await request(app)
+      .patch(`/api/users/${staffId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: true });
+
+    // 6. Role change invalidates previous token and grants new role on next login
+    await request(app)
+      .patch(`/api/users/${staffId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ role: 'ADMIN' });
+
+    const staleRoleToken = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${kiranToken}`);
+    expect(staleRoleToken.status).toBe(401);
+
+    const promotedLogin = await request(app).post('/api/auth/login').send({
+      email: 'kiran.sales@test.freshmart.local',
+      password: 'KiranStaff!Pass2026',
+    });
+    expect(promotedLogin.status).toBe(200);
+    expect(promotedLogin.body.data.user.role).toBe('ADMIN');
+
+    const promotedUsersAccess = await request(app)
+      .get('/api/users')
+      .set('Authorization', `Bearer ${promotedLogin.body.data.token}`);
+    expect(promotedUsersAccess.status).toBe(200);
+  });
 });

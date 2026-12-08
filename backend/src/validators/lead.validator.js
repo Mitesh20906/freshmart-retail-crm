@@ -120,6 +120,15 @@ const updateLeadStageSchema = z.object({
     }),
 });
 
+const addLeadEnquirySchema = z.object({
+  source: leadSourceEnum.default('PHONE'),
+  message: z
+    .string({ error: 'Enquiry message is required.' })
+    .trim()
+    .min(3, 'Message must be at least 3 characters.')
+    .max(2000, 'Message must not exceed 2000 characters.'),
+});
+
 module.exports = {
   leadSourceEnum,
   pipelineStageEnum,
@@ -130,4 +139,5 @@ module.exports = {
   updateLeadSchema,
   assignLeadSchema,
   updateLeadStageSchema,
+  addLeadEnquirySchema,
 };

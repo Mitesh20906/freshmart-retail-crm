@@ -11,8 +11,10 @@ export default function EnquiryForm({ apiUrl }) {
   });
   const [errors, setErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
+  const [submittedSuccess, setSubmittedSuccess] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
+  const inFlightRef = useRef(false);
   const nameRef = useRef(null);
   const phoneRef = useRef(null);
   const emailRef = useRef(null);
@@ -30,22 +32,22 @@ export default function EnquiryForm({ apiUrl }) {
     }
 
     if (!phone && !email) {
-      nextErrors.phone = 'Please provide at least a phone number or an email address.';
-      nextErrors.email = 'Please provide at least a phone number or an email address.';
+      nextErrors.phone = 'Please provide a phone number or an email address.';
+      nextErrors.email = 'Please provide a phone number or an email address.';
     } else {
       if (phone) {
         const digits = phone.replace(/[\s\-().+]/g, '');
         if (!/^\d{10,15}$/.test(digits)) {
-          nextErrors.phone = 'Please enter a valid phone number (10 to 15 digits).';
+          nextErrors.phone = 'Please enter a valid 10 to 15 digit phone number.';
         }
       }
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        nextErrors.email = 'Please enter a valid email address.';
+        nextErrors.email = 'Please enter a valid email address (e.g., name@example.com).';
       }
     }
 
     if (message.length < 3) {
-      nextErrors.message = 'Please enter your enquiry message (at least 3 characters).';
+      nextErrors.message = 'Please describe how we can help (at least 3 characters).';
     }
 
     return nextErrors;
@@ -55,6 +57,9 @@ export default function EnquiryForm({ apiUrl }) {
     return (event) => {
       const value = event.target.value;
       setForm((prev) => ({ ...prev, [field]: value }));
+      if (submittedSuccess) {
+        setSubmittedSuccess(false);
+      }
       if (errors[field] || ((field === 'phone' || field === 'email') && (errors.phone || errors.email))) {
         setErrors((prev) => {
           const copy = { ...prev };
@@ -82,6 +87,8 @@ export default function EnquiryForm({ apiUrl }) {
 
   async function handleSubmit(event) {
     event.preventDefault();
+    if (inFlightRef.current || submitting) return;
+
     setFeedback(null);
 
     const validationErrors = validateValues(form);
@@ -94,6 +101,7 @@ export default function EnquiryForm({ apiUrl }) {
       return;
     }
 
+    inFlightRef.current = true;
     setSubmitting(true);
     try {
       const response = await fetch(`${apiUrl}/api/public/enquiries`, {
@@ -132,11 +140,12 @@ export default function EnquiryForm({ apiUrl }) {
 
       setErrors({});
       setForm({ fullName: '', phone: '', email: '', message: '' });
+      setSubmittedSuccess(true);
       setFeedback({
         type: 'success',
         message:
           payload.message ||
-          'Thank you! Your enquiry has been received. Our team will contact you soon.',
+          'Thank you! Your enquiry has been received. A FreshMart coordinator will contact you soon.',
       });
     } catch {
       setFeedback({
@@ -144,17 +153,20 @@ export default function EnquiryForm({ apiUrl }) {
         message: 'Network error while sending your enquiry. Please try again shortly.',
       });
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   }
 
   return (
-    <section className="card" aria-labelledby="enquiry-form-heading">
-      <h2 id="enquiry-form-heading">Send Us an Enquiry</h2>
-      <p className="meta-text">
-        Please enter your name, at least one contact method (phone or email), and how we can
-        help you. No account is required.
-      </p>
+    <section className="card" aria-labelledby="enquiry-form-heading" style={{ marginTop: '0.75rem' }}>
+      <h2 id="enquiry-form-heading" style={{ marginBottom: '0.35rem' }}>
+        Send Us an Enquiry
+      </h2>
+      <div className="alert alert-info" style={{ marginBottom: '1rem', padding: '0.65rem 0.9rem' }}>
+        <strong>Contact requirement:</strong> Enter at least your <strong>Phone Number</strong>{' '}
+        or <strong>Email Address</strong> (you can provide both for faster follow-up).
+      </div>
 
       {feedback && (
         <div
@@ -176,6 +188,7 @@ export default function EnquiryForm({ apiUrl }) {
             id="enquiry-fullName"
             name="fullName"
             type="text"
+            placeholder="e.g., Priya Sharma"
             className="form-control"
             autoComplete="name"
             required
@@ -192,57 +205,62 @@ export default function EnquiryForm({ apiUrl }) {
           )}
         </div>
 
-        <div className="form-group">
-          <label htmlFor="enquiry-phone">Phone Number</label>
-          <input
-            ref={phoneRef}
-            id="enquiry-phone"
-            name="phone"
-            type="tel"
-            inputMode="tel"
-            className="form-control"
-            autoComplete="tel"
-            value={form.phone}
-            onChange={handleChange('phone')}
-            onBlur={handleBlur('phone')}
-            aria-invalid={Boolean(errors.phone)}
-            aria-describedby={
-              errors.phone ? 'enquiry-phone-hint enquiry-phone-err' : 'enquiry-phone-hint'
-            }
-          />
-          <span id="enquiry-phone-hint" className="form-hint">
-            Provide a 10–15 digit phone number (or provide an email address below).
-          </span>
-          {errors.phone && (
-            <span id="enquiry-phone-err" className="field-error">
-              {errors.phone}
+        <div className="form-row-2">
+          <div className="form-group">
+            <label htmlFor="enquiry-phone">Phone Number</label>
+            <input
+              ref={phoneRef}
+              id="enquiry-phone"
+              name="phone"
+              type="tel"
+              inputMode="tel"
+              placeholder="e.g., 9876543210"
+              className="form-control"
+              autoComplete="tel"
+              value={form.phone}
+              onChange={handleChange('phone')}
+              onBlur={handleBlur('phone')}
+              aria-invalid={Boolean(errors.phone)}
+              aria-describedby={
+                errors.phone ? 'enquiry-phone-hint enquiry-phone-err' : 'enquiry-phone-hint'
+              }
+            />
+            <span id="enquiry-phone-hint" className="form-hint">
+              10–15 digits (optional if email provided)
             </span>
-          )}
-        </div>
+            {errors.phone && (
+              <span id="enquiry-phone-err" className="field-error">
+                {errors.phone}
+              </span>
+            )}
+          </div>
 
-        <div className="form-group">
-          <label htmlFor="enquiry-email">Email Address</label>
-          <input
-            ref={emailRef}
-            id="enquiry-email"
-            name="email"
-            type="email"
-            className="form-control"
-            autoComplete="email"
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={form.email}
-            onChange={handleChange('email')}
-            onBlur={handleBlur('email')}
-            aria-invalid={Boolean(errors.email)}
-            aria-describedby={errors.email ? 'enquiry-email-err' : undefined}
-          />
-          {errors.email && (
-            <span id="enquiry-email-err" className="field-error">
-              {errors.email}
-            </span>
-          )}
+          <div className="form-group">
+            <label htmlFor="enquiry-email">Email Address</label>
+            <input
+              ref={emailRef}
+              id="enquiry-email"
+              name="email"
+              type="email"
+              placeholder="e.g., priya@example.com"
+              className="form-control"
+              autoComplete="email"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={form.email}
+              onChange={handleChange('email')}
+              onBlur={handleBlur('email')}
+              aria-invalid={Boolean(errors.email)}
+              aria-describedby={errors.email ? 'enquiry-email-err' : undefined}
+            />
+            <span className="form-hint">Optional if phone number is entered</span>
+            {errors.email && (
+              <span id="enquiry-email-err" className="field-error">
+                {errors.email}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="form-group">
@@ -253,6 +271,7 @@ export default function EnquiryForm({ apiUrl }) {
             ref={messageRef}
             id="enquiry-message"
             name="message"
+            placeholder="Tell us what products, quantities, or delivery schedule you need..."
             className="form-control"
             required
             value={form.message}
@@ -268,9 +287,34 @@ export default function EnquiryForm({ apiUrl }) {
           )}
         </div>
 
-        <button type="submit" className="btn" disabled={submitting}>
-          {submitting ? 'Submitting Enquiry...' : 'Submit Enquiry'}
-        </button>
+        <div className="filter-actions">
+          <button
+            type="submit"
+            className="btn"
+            disabled={submitting || submittedSuccess}
+            style={{ flex: '1 1 200px' }}
+          >
+            {submitting
+              ? 'Submitting Enquiry...'
+              : submittedSuccess
+                ? 'Enquiry Submitted'
+                : 'Submit Enquiry'}
+          </button>
+
+          {submittedSuccess && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setSubmittedSuccess(false);
+                setFeedback(null);
+                nameRef.current?.focus();
+              }}
+            >
+              Send Another Enquiry
+            </button>
+          )}
+        </div>
       </form>
     </section>
   );

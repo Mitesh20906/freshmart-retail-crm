@@ -12,11 +12,21 @@ export function generateCsrfToken() {
   return crypto.randomBytes(32).toString('hex');
 }
 
-export function cookieOptions(isHttpOnly) {
+export function isHttpsRequest(request) {
+  if (process.env.COOKIE_SECURE === 'true') return true;
+  if (!request) return false;
+  const forwardedProto = request.headers?.get?.('x-forwarded-proto');
+  if (forwardedProto) {
+    return forwardedProto.split(',')[0].trim() === 'https';
+  }
+  return request.nextUrl?.protocol === 'https:';
+}
+
+export function cookieOptions(isHttpOnly, request = null) {
   return {
     httpOnly: isHttpOnly,
     sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
+    secure: isHttpsRequest(request),
     path: '/',
     maxAge: 60 * 60 * 24, // 1 day
   };

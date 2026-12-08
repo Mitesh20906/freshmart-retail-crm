@@ -49,8 +49,8 @@ export async function POST(request) {
     );
 
     // Store JWT exclusively in an HttpOnly cookie; never expose it to client JS
-    response.cookies.set(SESSION_COOKIE, payload.data.token, cookieOptions(true));
-    response.cookies.set(CSRF_COOKIE, csrfToken, cookieOptions(false));
+    response.cookies.set(SESSION_COOKIE, payload.data.token, cookieOptions(true, request));
+    response.cookies.set(CSRF_COOKIE, csrfToken, cookieOptions(false, request));
 
     return response;
   } catch {

@@ -12,22 +12,30 @@ export default function PublicEnquiryPage() {
   const publicApiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
   return (
-    <>
+    <div className="page-shell">
       <PublicNav />
       <main id="main-content" className="narrow-container" tabIndex={-1}>
-        <h1 style={{ color: 'var(--green-900)', marginBottom: '0.4rem' }}>
+        <h1 style={{ color: 'var(--green-900)', margin: '0 0 0.45rem' }}>
           Customer Enquiry
         </h1>
-        <p className="meta-text">
-          Have a question about bulk grocery pricing, home delivery, or FreshMart loyalty
-          memberships? Fill out the form below and our team will reach out.
+        <p className="meta-text" style={{ marginTop: 0 }}>
+          Ask about bulk grocery quotes, weekly neighbourhood delivery, or corporate pantry
+          supplies. No customer account is needed.
         </p>
 
         <EnquiryForm apiUrl={publicApiUrl} />
       </main>
       <footer className="site-footer">
-        FreshMart Neighbourhood Supermarket &middot; Public Customer Enquiry
+        <div className="site-footer-inner">
+          <div>
+            <strong>FreshMart Neighbourhood Supermarket</strong> &middot; Store Enquiry Desk
+          </div>
+          <div className="footer-links">
+            <a href="/">Back to Home</a>
+            <a href="/login">Staff Portal</a>
+          </div>
+        </div>
       </footer>
-    </>
+    </div>
   );
 }

@@ -37,7 +37,10 @@ export async function apiRequest(url, options = {}) {
     payload = null;
   }
 
-  if (response.status === 401 && typeof window !== 'undefined') {
+  const isDeactivated =
+    response.status === 403 && /deactivated/i.test(payload?.message || '');
+
+  if ((response.status === 401 || isDeactivated) && typeof window !== 'undefined') {
     if (!window.location.pathname.startsWith('/login')) {
       window.location.assign('/login?reason=expired');
     }

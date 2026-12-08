@@ -9,6 +9,7 @@ function createLoginLimiter(limitOverride) {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: maxAttempts,
+    skipSuccessfulRequests: true,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: (req, res) => {

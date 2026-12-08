@@ -11,6 +11,7 @@ const USER_SUMMARY_SELECT = {
   name: true,
   email: true,
   role: true,
+  isActive: true,
 };
 
 const LEAD_SUMMARY_INCLUDE = {
@@ -498,6 +499,51 @@ async function getLeadHistory(leadId, actor) {
   };
 }
 
+async function addLeadEnquiry(leadId, { source, message }, actor) {
+  return prisma.$transaction(async (tx) => {
+    const lockedRows = await tx.$queryRaw`
+      SELECT id, assigned_to_id AS "assignedToId"
+      FROM "leads"
+      WHERE id = ${leadId}
+      FOR UPDATE
+    `;
+    const existing = lockedRows[0];
+
+    if (!existing) {
+      throw new AppError('Lead not found.', 404);
+    }
+
+    if (actor.role === 'SALES_STAFF' && existing.assignedToId !== actor.id) {
+      throw new AppError(
+        'Forbidden: you do not have access to add enquiries to this lead.',
+        403
+      );
+    }
+
+    const enquiry = await tx.enquiry.create({
+      data: {
+        leadId,
+        source,
+        message: message.trim(),
+        submittedById: actor.id,
+      },
+      include: {
+        submittedBy: { select: USER_SUMMARY_SELECT },
+      },
+    });
+
+    const lead = await tx.lead.findUnique({
+      where: { id: leadId },
+      include: LEAD_DETAIL_INCLUDE,
+    });
+
+    return {
+      lead,
+      enquiry,
+    };
+  });
+}
+
 module.exports = {
   captureLeadOrEnquiry,
   listLeads,
@@ -506,4 +552,5 @@ module.exports = {
   assignLead,
   updateLeadStage,
   getLeadHistory,
+  addLeadEnquiry,
 };

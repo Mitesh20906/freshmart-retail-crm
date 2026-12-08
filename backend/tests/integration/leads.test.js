@@ -405,4 +405,155 @@ describe('Integration: Protected Lead Management & Role-Based Access', () => {
     expect(safeUpdateRes.body.data.lead.currentStage).toBe('NEW');
     expect(safeUpdateRes.body.data.lead.assignedToId).toBe(staff1.id);
   });
+
+  test('Preserves and exposes inactive assignee metadata while blocking new inactive assignments', async () => {
+    // 1. Admin creates a lead assigned to active staff2
+    const createRes = await request(app)
+      .post('/api/leads')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        fullName: 'Inactive Assignee Customer',
+        phone: '9877700011',
+        source: 'PHONE',
+        message: 'Testing inactive staff display regression',
+        assignedToId: staff2.id,
+      });
+    expect(createRes.status).toBe(201);
+    const leadId = createRes.body.data.lead.id;
+
+    // 2. Admin deactivates staff2 without changing existing lead assignments
+    const deactivateRes = await request(app)
+      .patch(`/api/users/${staff2.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ isActive: false });
+    expect(deactivateRes.status).toBe(200);
+    expect(deactivateRes.body.data.user.isActive).toBe(false);
+
+    // 3. Lead list & detail responses still return staff2 assignment and isActive=false
+    const listRes = await request(app)
+      .get(`/api/leads?assignedToId=${staff2.id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.leads).toHaveLength(1);
+    expect(listRes.body.data.leads[0].assignedToId).toBe(staff2.id);
+    expect(listRes.body.data.leads[0].assignedTo.name).toBe(staff2.name);
+    expect(listRes.body.data.leads[0].assignedTo.isActive).toBe(false);
+
+    const detailRes = await request(app)
+      .get(`/api/leads/${leadId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.data.lead.assignedTo.id).toBe(staff2.id);
+    expect(detailRes.body.data.lead.assignedTo.name).toBe(staff2.name);
+    expect(detailRes.body.data.lead.assignedTo.isActive).toBe(false);
+
+    // 4. Admin cannot assign another lead to inactive staff2
+    const newLeadRes = await request(app)
+      .post('/api/leads')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        fullName: 'Blocked Inactive Assign',
+        phone: '9877700012',
+        source: 'STORE_VISIT',
+        message: 'Attempt assign to inactive user',
+      });
+    const newLeadId = newLeadRes.body.data.lead.id;
+
+    const blockedAssign = await request(app)
+      .patch(`/api/leads/${newLeadId}/assign`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ assignedToId: staff2.id });
+    expect(blockedAssign.status).toBe(400);
+
+    // 5. Admin can reassign from inactive staff2 to active staff1 or explicitly unassign
+    const reassignActive = await request(app)
+      .patch(`/api/leads/${leadId}/assign`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ assignedToId: staff1.id });
+    expect(reassignActive.status).toBe(200);
+    expect(reassignActive.body.data.lead.assignedTo.id).toBe(staff1.id);
+    expect(reassignActive.body.data.lead.assignedTo.isActive).toBe(true);
+
+    const unassignRes = await request(app)
+      .patch(`/api/leads/${leadId}/assign`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ assignedToId: null });
+    expect(unassignRes.status).toBe(200);
+    expect(unassignRes.body.data.lead.assignedToId).toBeNull();
+    expect(unassignRes.body.data.lead.assignedTo).toBeNull();
+  });
+
+  test('POST /api/leads/:id/enquiries appends follow-up enquiries for permitted leads and preserves history', async () => {
+    // 1. Assigned lead created by staff1
+    const leadRes = await request(app)
+      .post('/api/leads')
+      .set('Authorization', `Bearer ${staff1Token}`)
+      .send({
+        fullName: 'Follow Up Customer',
+        phone: '9877799901',
+        source: 'PHONE',
+        message: 'Initial phone enquiry for weekly fruits',
+      });
+    expect(leadRes.status).toBe(201);
+    const leadId = leadRes.body.data.lead.id;
+
+    // Unassigned public lead (staff1 should NOT be able to add enquiry to it)
+    await request(app).post('/api/public/enquiries').send({
+      fullName: 'Unassigned Shopper',
+      phone: '9877799902',
+      message: 'Public message',
+    });
+    const unassignedLead = await prisma.lead.findUnique({
+      where: { normalizedPhone: '919877799902' },
+    });
+
+    // 2. Assigned staff1 records a new follow-up enquiry
+    const addRes = await request(app)
+      .post(`/api/leads/${leadId}/enquiries`)
+      .set('Authorization', `Bearer ${staff1Token}`)
+      .send({
+        source: 'WHATSAPP',
+        message: 'Customer confirmed Tuesday 9 AM delivery window.',
+      });
+    expect(addRes.status).toBe(201);
+    expect(addRes.body.data.enquiry.message).toBe(
+      'Customer confirmed Tuesday 9 AM delivery window.'
+    );
+    expect(addRes.body.data.lead._count.enquiries).toBe(2);
+    expect(addRes.body.data.lead.enquiries).toHaveLength(2);
+    expect(addRes.body.data.lead.enquiries[0].message).toBe(
+      'Initial phone enquiry for weekly fruits'
+    );
+    expect(addRes.body.data.lead.enquiries[1].message).toBe(
+      'Customer confirmed Tuesday 9 AM delivery window.'
+    );
+
+    // 3. Validation rejects empty/short message
+    const invalidRes = await request(app)
+      .post(`/api/leads/${leadId}/enquiries`)
+      .set('Authorization', `Bearer ${staff1Token}`)
+      .send({ source: 'PHONE', message: 'Hi' });
+    expect(invalidRes.status).toBe(400);
+
+    // 4. Unauthorized Sales Staff (staff2) receives 403 on staff1's lead AND on unassigned lead
+    const forbiddenOther = await request(app)
+      .post(`/api/leads/${leadId}/enquiries`)
+      .set('Authorization', `Bearer ${staff2Token}`)
+      .send({ source: 'PHONE', message: 'Unauthorized note' });
+    expect(forbiddenOther.status).toBe(403);
+
+    const forbiddenUnassigned = await request(app)
+      .post(`/api/leads/${unassignedLead.id}/enquiries`)
+      .set('Authorization', `Bearer ${staff1Token}`)
+      .send({ source: 'PHONE', message: 'Unauthorized note on unassigned' });
+    expect(forbiddenUnassigned.status).toBe(403);
+
+    // 5. Admin can append enquiry to unassigned lead while preserving prior entries
+    const adminAddRes = await request(app)
+      .post(`/api/leads/${unassignedLead.id}/enquiries`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ source: 'STORE_VISIT', message: 'Admin logged store desk visit.' });
+    expect(adminAddRes.status).toBe(201);
+    expect(adminAddRes.body.data.lead.enquiries).toHaveLength(2);
+  });
 });

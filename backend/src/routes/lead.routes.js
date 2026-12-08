@@ -10,6 +10,7 @@ const {
   updateLeadSchema,
   assignLeadSchema,
   updateLeadStageSchema,
+  addLeadEnquirySchema,
 } = require('../validators/lead.validator');
 
 const router = express.Router();
@@ -24,6 +25,12 @@ router.patch(
   validate(leadIdParamSchema, 'params'),
   validate(updateLeadSchema),
   leadController.update
+);
+router.post(
+  '/:id/enquiries',
+  validate(leadIdParamSchema, 'params'),
+  validate(addLeadEnquirySchema),
+  leadController.addEnquiry
 );
 router.patch(
   '/:id/assign',

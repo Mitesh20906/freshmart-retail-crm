@@ -5,6 +5,7 @@ import {
   CSRF_COOKIE,
   getBackendApiUrl,
   verifyCsrf,
+  isHttpsRequest,
 } from '../../../../lib/auth-server';
 
 const ALLOWED_TOP_SEGMENTS = new Set(['leads', 'users', 'auth']);
@@ -60,9 +61,13 @@ async function proxyRequest(request, context) {
     const data = await backendRes.json();
     const res = NextResponse.json(data, { status: backendRes.status });
 
-    if (backendRes.status === 401) {
-      res.cookies.set(SESSION_COOKIE, '', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 0 });
-      res.cookies.set(CSRF_COOKIE, '', { httpOnly: false, sameSite: 'lax', path: '/', maxAge: 0 });
+    const isDeactivated =
+      backendRes.status === 403 && /deactivated/i.test(data?.message || '');
+
+    if (backendRes.status === 401 || isDeactivated) {
+      const secure = isHttpsRequest(request);
+      res.cookies.set(SESSION_COOKIE, '', { httpOnly: true, sameSite: 'lax', secure, path: '/', maxAge: 0 });
+      res.cookies.set(CSRF_COOKIE, '', { httpOnly: false, sameSite: 'lax', secure, path: '/', maxAge: 0 });
     }
 
     return res;

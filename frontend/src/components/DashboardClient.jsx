@@ -1,13 +1,26 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import DashboardShell from './DashboardShell';
 import StageBadge from './StageBadge';
 import { apiRequest } from '../lib/csrf-client';
+import {
+  PIPELINE_STAGES,
+  LEAD_SOURCES,
+  formatSource,
+  formatStage,
+  formatAssigneeLabel,
+} from '../lib/format';
 
-const PIPELINE_STAGES = ['NEW', 'CONTACTED', 'INTERESTED', 'NEGOTIATION', 'WON', 'LOST'];
-const LEAD_SOURCES = ['WEBSITE', 'PHONE', 'WHATSAPP', 'STORE_VISIT'];
+const STAGE_BORDER_COLORS = {
+  NEW: '#0284c7',
+  CONTACTED: '#d97706',
+  INTERESTED: '#ea580c',
+  NEGOTIATION: '#7c3aed',
+  WON: '#15803d',
+  LOST: '#b91c1c',
+};
 
 export default function DashboardClient({ user }) {
   const isAdmin = user.role === 'ADMIN';
@@ -23,7 +36,7 @@ export default function DashboardClient({ user }) {
     WON: 0,
     LOST: 0,
   });
-  const [salesStaff, setSalesStaff] = useState([]);
+  const [allSalesStaff, setAllSalesStaff] = useState([]);
 
   const [filters, setFilters] = useState({
     search: '',
@@ -43,8 +56,9 @@ export default function DashboardClient({ user }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [actionMsg, setActionMsg] = useState(null);
 
-  const [showCreateForm, setShowCreateForm] = useState(false);
+  const createDialogRef = useRef(null);
   const [creating, setCreating] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [createForm, setCreateForm] = useState({
     fullName: '',
     phone: '',
@@ -55,6 +69,8 @@ export default function DashboardClient({ user }) {
   });
 
   const [assigningLeadId, setAssigningLeadId] = useState(null);
+
+  const activeSalesStaff = allSalesStaff.filter((s) => s.isActive);
 
   const fetchStats = useCallback(async () => {
     const [allRes, ...stageResponses] = await Promise.all([
@@ -120,9 +136,9 @@ export default function DashboardClient({ user }) {
 
   const fetchStaff = useCallback(async () => {
     if (!isAdmin) return;
-    const res = await apiRequest('/api/crm/users?role=SALES_STAFF&isActive=true');
+    const res = await apiRequest('/api/crm/users?role=SALES_STAFF');
     if (res.ok) {
-      setSalesStaff(res.payload?.data?.users || []);
+      setAllSalesStaff(res.payload?.data?.users || []);
     }
   }, [isAdmin]);
 
@@ -134,6 +150,19 @@ export default function DashboardClient({ user }) {
   useEffect(() => {
     fetchLeads();
   }, [fetchLeads]);
+
+  function openCreateLeadModal() {
+    setModalError('');
+    createDialogRef.current?.showModal();
+  }
+
+  function closeCreateLeadModal() {
+    if (createDialogRef.current?.open) {
+      createDialogRef.current.close();
+      createDialogRef.current.returnValue = '';
+    }
+    setModalError('');
+  }
 
   function handleApplyFilters(event) {
     event.preventDefault();
@@ -155,21 +184,20 @@ export default function DashboardClient({ user }) {
 
   async function handleCreateLead(event) {
     event.preventDefault();
+    if (creating) return;
+    setModalError('');
     setActionMsg(null);
 
     if (createForm.fullName.trim().length < 2) {
-      setActionMsg({ type: 'error', text: 'Customer full name must be at least 2 characters.' });
+      setModalError('Customer full name must be at least 2 characters.');
       return;
     }
     if (!createForm.phone.trim() && !createForm.email.trim()) {
-      setActionMsg({
-        type: 'error',
-        text: 'Please provide at least a phone number or an email address.',
-      });
+      setModalError('Please provide at least a phone number or an email address.');
       return;
     }
     if (createForm.message.trim().length < 3) {
-      setActionMsg({ type: 'error', text: 'Enquiry message must be at least 3 characters.' });
+      setModalError('Enquiry message must be at least 3 characters.');
       return;
     }
 
@@ -194,17 +222,12 @@ export default function DashboardClient({ user }) {
 
       if (!res.ok) {
         const detail = res.payload?.errors?.[0]?.message;
-        setActionMsg({
-          type: 'error',
-          text: detail ? `${res.payload.message} (${detail})` : res.payload?.message || 'Failed to create lead.',
-        });
+        setModalError(
+          detail ? `${res.payload.message} (${detail})` : res.payload?.message || 'Failed to save lead.'
+        );
         return;
       }
 
-      setActionMsg({
-        type: 'success',
-        text: res.payload?.message || 'Lead saved successfully.',
-      });
       setCreateForm({
         fullName: '',
         phone: '',
@@ -213,20 +236,32 @@ export default function DashboardClient({ user }) {
         message: '',
         assignedToId: '',
       });
-      setShowCreateForm(false);
+      closeCreateLeadModal();
+      setActionMsg({
+        type: 'success',
+        text: res.payload?.message || 'Lead saved successfully.',
+      });
       await Promise.all([fetchLeads(), fetchStats()]);
     } finally {
       setCreating(false);
     }
   }
 
-  async function handleQuickAssign(leadId, nextAssignedToId) {
+  async function handleQuickAssign(lead, nextAssignedToId) {
     if (!isAdmin) return;
-    setAssigningLeadId(leadId);
+    if (nextAssignedToId && !activeSalesStaff.some((s) => String(s.id) === String(nextAssignedToId))) {
+      setActionMsg({
+        type: 'error',
+        text: 'Leads can only be reassigned to active Sales Staff or marked Unassigned.',
+      });
+      return;
+    }
+
+    setAssigningLeadId(lead.id);
     setActionMsg(null);
 
     try {
-      const res = await apiRequest(`/api/crm/leads/${leadId}/assign`, {
+      const res = await apiRequest(`/api/crm/leads/${lead.id}/assign`, {
         method: 'PATCH',
         body: JSON.stringify({
           assignedToId: nextAssignedToId ? Number(nextAssignedToId) : null,
@@ -241,27 +276,44 @@ export default function DashboardClient({ user }) {
         return;
       }
 
-      setActionMsg({ type: 'success', text: 'Lead assignment updated.' });
+      setActionMsg({ type: 'success', text: `Assignment updated for ${lead.fullName}.` });
       await fetchLeads();
     } finally {
       setAssigningLeadId(null);
     }
   }
 
+  const addLeadButton = (
+    <button type="button" className="btn btn-sm" onClick={openCreateLeadModal}>
+      + Add Customer Lead
+    </button>
+  );
+
   return (
-    <DashboardShell user={user} title={isAdmin ? 'Admin CRM Dashboard' : 'My Assigned Leads'}>
-      {/* Live Pipeline Statistics */}
-      <section aria-label="Lead pipeline statistics" className="stats-grid">
-        <div className="stat-card">
+    <DashboardShell
+      user={user}
+      title={isAdmin ? 'Admin CRM Dashboard' : 'My Assigned Leads'}
+      headerAction={addLeadButton}
+    >
+      {/* Balanced KPI Summary: Total Leads + 6 Sales Stages */}
+      <section aria-label="Lead pipeline statistics" className="kpi-layout">
+        <div className="kpi-total-card">
           <div className="stat-label">{isAdmin ? 'Total Leads' : 'My Total Leads'}</div>
           <div className="stat-value">{stageStats.total}</div>
         </div>
-        {PIPELINE_STAGES.map((stage) => (
-          <div className="stat-card" key={stage}>
-            <div className="stat-label">{stage}</div>
-            <div className="stat-value">{stageStats[stage]}</div>
-          </div>
-        ))}
+
+        <div className="stages-grid">
+          {PIPELINE_STAGES.map((stage) => (
+            <div
+              className="stat-card"
+              key={stage}
+              style={{ borderTopColor: STAGE_BORDER_COLORS[stage] || 'var(--green-700)' }}
+            >
+              <div className="stat-label">{formatStage(stage)}</div>
+              <div className="stat-value">{stageStats[stage]}</div>
+            </div>
+          ))}
+        </div>
       </section>
 
       {actionMsg && (
@@ -274,155 +326,17 @@ export default function DashboardClient({ user }) {
         </div>
       )}
 
-      {/* Action Header + Create Lead Form */}
-      <section className="card" style={{ marginTop: 0 }}>
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '0.75rem',
-          }}
-        >
-          <div>
-            <h2 style={{ marginBottom: '0.2rem' }}>Capture New Lead</h2>
-            <p className="meta-text" style={{ margin: 0 }}>
-              Record customer enquiries from phone, WhatsApp, store visits, or website.
-              Duplicates are automatically matched.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="btn"
-            aria-expanded={showCreateForm}
-            aria-controls="create-lead-panel"
-            onClick={() => setShowCreateForm((prev) => !prev)}
-          >
-            {showCreateForm ? 'Hide Form' : '+ Add Customer Lead'}
-          </button>
-        </div>
-
-        {showCreateForm && (
-          <form
-            id="create-lead-panel"
-            onSubmit={handleCreateLead}
-            noValidate
-            style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border-soft)' }}
-          >
-            <div className="filter-bar">
-              <div className="form-group">
-                <label htmlFor="create-lead-name">
-                  Customer Full Name <span aria-hidden="true">*</span>
-                </label>
-                <input
-                  id="create-lead-name"
-                  name="fullName"
-                  type="text"
-                  className="form-control"
-                  required
-                  value={createForm.fullName}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, fullName: e.target.value }))}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="create-lead-phone">Phone Number</label>
-                <input
-                  id="create-lead-phone"
-                  name="phone"
-                  type="tel"
-                  className="form-control"
-                  value={createForm.phone}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, phone: e.target.value }))}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="create-lead-email">Email Address</label>
-                <input
-                  id="create-lead-email"
-                  name="email"
-                  type="email"
-                  className="form-control"
-                  value={createForm.email}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, email: e.target.value }))}
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="create-lead-source">
-                  Enquiry Source <span aria-hidden="true">*</span>
-                </label>
-                <select
-                  id="create-lead-source"
-                  name="source"
-                  className="form-control"
-                  value={createForm.source}
-                  onChange={(e) => setCreateForm((p) => ({ ...p, source: e.target.value }))}
-                >
-                  {LEAD_SOURCES.map((src) => (
-                    <option key={src} value={src}>
-                      {src}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {isAdmin && (
-                <div className="form-group">
-                  <label htmlFor="create-lead-assignee">Assign to Sales Staff (Optional)</label>
-                  <select
-                    id="create-lead-assignee"
-                    name="assignedToId"
-                    className="form-control"
-                    value={createForm.assignedToId}
-                    onChange={(e) =>
-                      setCreateForm((p) => ({ ...p, assignedToId: e.target.value }))
-                    }
-                  >
-                    <option value="">Unassigned</option>
-                    {salesStaff.map((staff) => (
-                      <option key={staff.id} value={staff.id}>
-                        {staff.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="create-lead-message">
-                Enquiry Message <span aria-hidden="true">*</span>
-              </label>
-              <textarea
-                id="create-lead-message"
-                name="message"
-                className="form-control"
-                required
-                value={createForm.message}
-                onChange={(e) => setCreateForm((p) => ({ ...p, message: e.target.value }))}
-              />
-            </div>
-
-            <button type="submit" className="btn" disabled={creating}>
-              {creating ? 'Saving Lead...' : 'Save Lead'}
-            </button>
-          </form>
-        )}
-      </section>
-
-      {/* Search & Filters */}
-      <section className="card" aria-label="Filter leads">
+      {/* Compact Search & Filters */}
+      <section className="card" aria-label="Filter leads" style={{ marginTop: 0 }}>
         <search>
           <form onSubmit={handleApplyFilters} className="filter-bar">
             <div className="form-group" style={{ marginBlockEnd: 0 }}>
-              <label htmlFor="filter-search">Search Name / Phone / Email</label>
+              <label htmlFor="filter-search">Search Leads</label>
               <input
                 id="filter-search"
                 name="search"
                 type="search"
+                placeholder="Name, phone, or email..."
                 className="form-control"
                 value={filters.search}
                 onChange={(e) => setFilters((p) => ({ ...p, search: e.target.value }))}
@@ -441,7 +355,7 @@ export default function DashboardClient({ user }) {
                 <option value="">All Stages</option>
                 {PIPELINE_STAGES.map((st) => (
                   <option key={st} value={st}>
-                    {st}
+                    {formatStage(st)}
                   </option>
                 ))}
               </select>
@@ -459,7 +373,7 @@ export default function DashboardClient({ user }) {
                 <option value="">All Sources</option>
                 {LEAD_SOURCES.map((src) => (
                   <option key={src} value={src}>
-                    {src}
+                    {formatSource(src)}
                   </option>
                 ))}
               </select>
@@ -476,9 +390,9 @@ export default function DashboardClient({ user }) {
                   onChange={(e) => setFilters((p) => ({ ...p, assignedToId: e.target.value }))}
                 >
                   <option value="">All Staff</option>
-                  {salesStaff.map((s) => (
+                  {allSalesStaff.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.name}
+                      {s.isActive ? s.name : `${s.name} (Inactive)`}
                     </option>
                   ))}
                 </select>
@@ -497,7 +411,7 @@ export default function DashboardClient({ user }) {
         </search>
       </section>
 
-      {/* Lead Table */}
+      {/* Customer Leads Table */}
       <section className="card">
         {errorMsg && (
           <div role="alert" className="alert alert-error">
@@ -530,55 +444,64 @@ export default function DashboardClient({ user }) {
                   <th scope="col">Contact</th>
                   <th scope="col">Source</th>
                   <th scope="col">Stage</th>
-                  <th scope="col">Assigned To</th>
+                  {isAdmin && <th scope="col">Assigned To</th>}
                   <th scope="col">Enquiries</th>
                   <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {leads.map((lead) => (
-                  <tr key={lead.id}>
-                    <th scope="row">{lead.fullName}</th>
-                    <td data-label="Contact">
-                      <div>{lead.phone || '—'}</div>
-                      <div className="meta-text">{lead.email || '—'}</div>
-                    </td>
-                    <td data-label="Source">{lead.primarySource}</td>
-                    <td data-label="Stage">
-                      <StageBadge stage={lead.currentStage} />
-                    </td>
-                    <td data-label="Assigned To">
-                      {isAdmin ? (
-                        <select
-                          aria-label={`Assign ${lead.fullName} to staff`}
-                          className="form-control"
-                          style={{ minBlockSize: '38px', fontSize: '0.875rem' }}
-                          disabled={assigningLeadId === lead.id}
-                          value={lead.assignedToId ? String(lead.assignedToId) : ''}
-                          onChange={(e) => handleQuickAssign(lead.id, e.target.value)}
-                        >
-                          <option value="">Unassigned</option>
-                          {salesStaff.map((staff) => (
-                            <option key={staff.id} value={staff.id}>
-                              {staff.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        lead.assignedTo?.name || 'Unassigned'
+                {leads.map((lead) => {
+                  const hasInactiveAssignee =
+                    lead.assignedTo &&
+                    (!lead.assignedTo.isActive ||
+                      !activeSalesStaff.some((s) => s.id === lead.assignedTo.id));
+
+                  return (
+                    <tr key={lead.id}>
+                      <th scope="row">{lead.fullName}</th>
+                      <td data-label="Contact">
+                        <div>{lead.phone || '—'}</div>
+                        <div className="meta-text">{lead.email || '—'}</div>
+                      </td>
+                      <td data-label="Source">{formatSource(lead.primarySource)}</td>
+                      <td data-label="Stage">
+                        <StageBadge stage={lead.currentStage} />
+                      </td>
+                      {isAdmin && (
+                        <td data-label="Assigned To">
+                          <select
+                            aria-label={`Assign ${lead.fullName} to staff`}
+                            className="form-control assign-select"
+                            disabled={assigningLeadId === lead.id}
+                            value={lead.assignedToId ? String(lead.assignedToId) : ''}
+                            onChange={(e) => handleQuickAssign(lead, e.target.value)}
+                          >
+                            <option value="">Unassigned</option>
+                            {hasInactiveAssignee && (
+                              <option value={String(lead.assignedTo.id)} disabled>
+                                {formatAssigneeLabel(lead.assignedTo)}
+                              </option>
+                            )}
+                            {activeSalesStaff.map((staff) => (
+                              <option key={staff.id} value={staff.id}>
+                                {staff.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
                       )}
-                    </td>
-                    <td data-label="Enquiries">{lead._count?.enquiries ?? 0}</td>
-                    <td data-label="Actions">
-                      <Link
-                        href={`/dashboard/leads/${lead.id}`}
-                        className="btn btn-secondary btn-sm"
-                      >
-                        View Details
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
+                      <td data-label="Enquiries">{lead._count?.enquiries ?? 0}</td>
+                      <td data-label="Actions">
+                        <Link
+                          href={`/dashboard/leads/${lead.id}`}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          View Details
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -608,6 +531,157 @@ export default function DashboardClient({ user }) {
           </div>
         </div>
       </section>
+
+      {/* Accessible Add Customer Lead Modal */}
+      <dialog
+        ref={createDialogRef}
+        className="crm-dialog"
+        aria-labelledby="add-lead-title"
+        closedby="any"
+        onClose={() => {
+          if (createDialogRef.current) createDialogRef.current.returnValue = '';
+          setModalError('');
+        }}
+      >
+        <div className="crm-dialog-header">
+          <h1 id="add-lead-title">Add Customer Lead</h1>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-label="Close Add Customer Lead dialog"
+            onClick={closeCreateLeadModal}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="crm-dialog-body">
+          {modalError && (
+            <div role="alert" className="alert alert-error">
+              {modalError}
+            </div>
+          )}
+
+          <form onSubmit={handleCreateLead} noValidate>
+            <div className="form-group">
+              <label htmlFor="create-lead-name">
+                Customer Full Name <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id="create-lead-name"
+                name="fullName"
+                type="text"
+                placeholder="e.g., Meera Nair"
+                className="form-control"
+                autoFocus
+                required
+                value={createForm.fullName}
+                onChange={(e) => setCreateForm((p) => ({ ...p, fullName: e.target.value }))}
+              />
+            </div>
+
+            <div className="form-row-2">
+              <div className="form-group">
+                <label htmlFor="create-lead-phone">Phone Number</label>
+                <input
+                  id="create-lead-phone"
+                  name="phone"
+                  type="tel"
+                  placeholder="e.g., 9876543210"
+                  className="form-control"
+                  value={createForm.phone}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, phone: e.target.value }))}
+                />
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="create-lead-email">Email Address</label>
+                <input
+                  id="create-lead-email"
+                  name="email"
+                  type="email"
+                  placeholder="e.g., customer@example.com"
+                  className="form-control"
+                  value={createForm.email}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, email: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="form-row-2">
+              <div className="form-group">
+                <label htmlFor="create-lead-source">
+                  Enquiry Source <span aria-hidden="true">*</span>
+                </label>
+                <select
+                  id="create-lead-source"
+                  name="source"
+                  className="form-control"
+                  value={createForm.source}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, source: e.target.value }))}
+                >
+                  {LEAD_SOURCES.map((src) => (
+                    <option key={src} value={src}>
+                      {formatSource(src)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {isAdmin && (
+                <div className="form-group">
+                  <label htmlFor="create-lead-assignee">Assign to Sales Staff</label>
+                  <select
+                    id="create-lead-assignee"
+                    name="assignedToId"
+                    className="form-control"
+                    value={createForm.assignedToId}
+                    onChange={(e) =>
+                      setCreateForm((p) => ({ ...p, assignedToId: e.target.value }))
+                    }
+                  >
+                    <option value="">Unassigned</option>
+                    {activeSalesStaff.map((staff) => (
+                      <option key={staff.id} value={staff.id}>
+                        {staff.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="create-lead-message">
+                Enquiry Message <span aria-hidden="true">*</span>
+              </label>
+              <textarea
+                id="create-lead-message"
+                name="message"
+                placeholder="Describe customer items or request details..."
+                className="form-control"
+                required
+                value={createForm.message}
+                onChange={(e) => setCreateForm((p) => ({ ...p, message: e.target.value }))}
+              />
+            </div>
+
+            <div className="crm-dialog-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={closeCreateLeadModal}
+                disabled={creating}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn" disabled={creating}>
+                {creating ? 'Saving Lead...' : 'Save Lead'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </dialog>
     </DashboardShell>
   );
 }

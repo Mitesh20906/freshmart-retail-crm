@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import DashboardShell from './DashboardShell';
 import { apiRequest } from '../lib/csrf-client';
+import { formatRole } from '../lib/format';
 
 export default function UsersClient({ user }) {
   const [users, setUsers] = useState([]);
@@ -13,13 +14,21 @@ export default function UsersClient({ user }) {
   const [roleFilter, setRoleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
+  // Create staff modal state
+  const createDialogRef = useRef(null);
   const [createForm, setCreateForm] = useState({
     name: '',
     email: '',
     password: '',
     role: 'SALES_STAFF',
   });
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [creating, setCreating] = useState(false);
+
+  // Deactivation confirm modal state
+  const confirmDialogRef = useRef(null);
+  const [pendingDeactivate, setPendingDeactivate] = useState(null);
   const [updatingId, setUpdatingId] = useState(null);
 
   const fetchUsers = useCallback(async () => {
@@ -49,20 +58,34 @@ export default function UsersClient({ user }) {
     fetchUsers();
   }, [fetchUsers]);
 
+  function openCreateModal() {
+    setModalError('');
+    setShowCreatePassword(false);
+    createDialogRef.current?.showModal();
+  }
+
+  function closeCreateModal() {
+    if (createDialogRef.current?.open) {
+      createDialogRef.current.close();
+      createDialogRef.current.returnValue = '';
+    }
+    setModalError('');
+  }
+
   async function handleCreateUser(event) {
     event.preventDefault();
-    setFeedback(null);
+    setModalError('');
 
     if (createForm.name.trim().length < 2) {
-      setFeedback({ type: 'error', text: 'Staff name must be at least 2 characters.' });
+      setModalError('Staff name must be at least 2 characters.');
       return;
     }
     if (!createForm.email.trim()) {
-      setFeedback({ type: 'error', text: 'Staff email is required.' });
+      setModalError('Staff email address is required.');
       return;
     }
     if (createForm.password.length < 8) {
-      setFeedback({ type: 'error', text: 'Password must be at least 8 characters.' });
+      setModalError('Password must be at least 8 characters long.');
       return;
     }
 
@@ -80,28 +103,29 @@ export default function UsersClient({ user }) {
 
       if (!res.ok) {
         const detail = res.payload?.errors?.[0]?.message;
-        setFeedback({
-          type: 'error',
-          text: detail ? `${res.payload.message} (${detail})` : res.payload?.message || 'Failed to create staff user.',
-        });
+        setModalError(
+          detail ? `${res.payload.message} (${detail})` : res.payload?.message || 'Failed to create staff user.'
+        );
         return;
       }
 
-      setFeedback({ type: 'success', text: 'Staff account created successfully.' });
+      const createdName = createForm.name.trim();
       setCreateForm({ name: '', email: '', password: '', role: 'SALES_STAFF' });
+      closeCreateModal();
+      setFeedback({ type: 'success', text: `Staff account for ${createdName} was created successfully.` });
       await fetchUsers();
     } finally {
       setCreating(false);
     }
   }
 
-  async function handleToggleActive(staffMember) {
+  async function applyStatusToggle(staffMember, nextActive) {
     setFeedback(null);
     setUpdatingId(staffMember.id);
     try {
       const res = await apiRequest(`/api/crm/users/${staffMember.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ isActive: !staffMember.isActive }),
+        body: JSON.stringify({ isActive: nextActive }),
       });
 
       if (!res.ok) {
@@ -114,11 +138,36 @@ export default function UsersClient({ user }) {
 
       setFeedback({
         type: 'success',
-        text: `${staffMember.name} is now ${!staffMember.isActive ? 'active' : 'deactivated'}.`,
+        text: `${staffMember.name}'s account is now ${nextActive ? 'Active' : 'Inactive'}.`,
       });
       await fetchUsers();
     } finally {
       setUpdatingId(null);
+    }
+  }
+
+  function handleStatusButtonClick(staffMember) {
+    if (staffMember.isActive) {
+      setPendingDeactivate(staffMember);
+      confirmDialogRef.current?.showModal();
+    } else {
+      applyStatusToggle(staffMember, true);
+    }
+  }
+
+  function closeDeactivateModal() {
+    if (confirmDialogRef.current?.open) {
+      confirmDialogRef.current.close();
+      confirmDialogRef.current.returnValue = '';
+    }
+    setPendingDeactivate(null);
+  }
+
+  async function confirmDeactivate() {
+    const target = pendingDeactivate;
+    closeDeactivateModal();
+    if (target) {
+      await applyStatusToggle(target, false);
     }
   }
 
@@ -141,7 +190,7 @@ export default function UsersClient({ user }) {
 
       setFeedback({
         type: 'success',
-        text: `Updated ${staffMember.name}'s role to ${nextRole}.`,
+        text: `Updated ${staffMember.name}'s role to ${formatRole(nextRole)}.`,
       });
       await fetchUsers();
     } finally {
@@ -150,7 +199,7 @@ export default function UsersClient({ user }) {
   }
 
   return (
-    <DashboardShell user={user} title="Staff Management (Admin Only)">
+    <DashboardShell user={user} title="Staff Management">
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
@@ -161,85 +210,30 @@ export default function UsersClient({ user }) {
         </div>
       )}
 
-      {/* Create Staff Account */}
+      {/* Top Action Card + Filters */}
       <section className="card" style={{ marginTop: 0 }}>
-        <h2>Create Staff Account</h2>
-        <form onSubmit={handleCreateUser} noValidate>
-          <div className="filter-bar">
-            <div className="form-group">
-              <label htmlFor="staff-name">
-                Full Name <span aria-hidden="true">*</span>
-              </label>
-              <input
-                id="staff-name"
-                name="name"
-                type="text"
-                className="form-control"
-                required
-                value={createForm.name}
-                onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))}
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="staff-email">
-                Email <span aria-hidden="true">*</span>
-              </label>
-              <input
-                id="staff-email"
-                name="email"
-                type="email"
-                className="form-control"
-                autoComplete="off"
-                required
-                value={createForm.email}
-                onChange={(e) => setCreateForm((p) => ({ ...p, email: e.target.value }))}
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="staff-password">
-                Password (min 8 chars) <span aria-hidden="true">*</span>
-              </label>
-              <input
-                id="staff-password"
-                name="password"
-                type="password"
-                className="form-control"
-                autoComplete="new-password"
-                required
-                value={createForm.password}
-                onChange={(e) => setCreateForm((p) => ({ ...p, password: e.target.value }))}
-              />
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="staff-role">Role</label>
-              <select
-                id="staff-role"
-                name="role"
-                className="form-control"
-                value={createForm.role}
-                onChange={(e) => setCreateForm((p) => ({ ...p, role: e.target.value }))}
-              >
-                <option value="SALES_STAFF">SALES_STAFF</option>
-                <option value="ADMIN">ADMIN</option>
-              </select>
-            </div>
-          </div>
-
-          <button type="submit" className="btn" disabled={creating}>
-            {creating ? 'Creating Account...' : 'Create Staff Account'}
-          </button>
-        </form>
-      </section>
-
-      {/* Staff Filter + List */}
-      <section className="card">
         <div
-          className="filter-bar"
-          style={{ marginBottom: '1rem', maxWidth: '480px' }}
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: '0.75rem',
+            marginBottom: '1rem',
+          }}
         >
+          <div>
+            <h2 style={{ marginBottom: '0.2rem' }}>Store Team Accounts</h2>
+            <p className="meta-text" style={{ margin: 0 }}>
+              Create Admin or Sales Staff logins and manage active CRM access.
+            </p>
+          </div>
+          <button type="button" className="btn" onClick={openCreateModal}>
+            + Add Staff Member
+          </button>
+        </div>
+
+        <div className="filter-bar" style={{ marginBottom: '1rem', maxWidth: '480px' }}>
           <div className="form-group" style={{ marginBlockEnd: 0 }}>
             <label htmlFor="user-filter-role">Filter Role</label>
             <select
@@ -249,8 +243,8 @@ export default function UsersClient({ user }) {
               onChange={(e) => setRoleFilter(e.target.value)}
             >
               <option value="">All Roles</option>
-              <option value="ADMIN">ADMIN</option>
-              <option value="SALES_STAFF">SALES_STAFF</option>
+              <option value="ADMIN">Admin</option>
+              <option value="SALES_STAFF">Sales Staff</option>
             </select>
           </div>
 
@@ -309,7 +303,8 @@ export default function UsersClient({ user }) {
                   return (
                     <tr key={staff.id}>
                       <th scope="row">
-                        {staff.name} {isSelf ? '(You)' : ''}
+                        {staff.name}{' '}
+                        {isSelf && <span className="meta-text">(You)</span>}
                       </th>
                       <td data-label="Email">{staff.email}</td>
                       <td data-label="Role">
@@ -321,8 +316,8 @@ export default function UsersClient({ user }) {
                           value={staff.role}
                           onChange={(e) => handleChangeRole(staff, e.target.value)}
                         >
-                          <option value="SALES_STAFF">SALES_STAFF</option>
-                          <option value="ADMIN">ADMIN</option>
+                          <option value="SALES_STAFF">Sales Staff</option>
+                          <option value="ADMIN">Admin</option>
                         </select>
                       </td>
                       <td data-label="Status">
@@ -339,7 +334,7 @@ export default function UsersClient({ user }) {
                             staff.isActive ? 'btn-danger' : 'btn-secondary'
                           }`}
                           disabled={isSelf || updatingId === staff.id}
-                          onClick={() => handleToggleActive(staff)}
+                          onClick={() => handleStatusButtonClick(staff)}
                         >
                           {staff.isActive ? 'Deactivate' : 'Activate'}
                         </button>
@@ -352,6 +347,180 @@ export default function UsersClient({ user }) {
           </div>
         )}
       </section>
+
+      {/* Create Staff Native Accessible Modal */}
+      <dialog
+        ref={createDialogRef}
+        className="crm-dialog"
+        aria-labelledby="create-staff-title"
+        closedby="any"
+        onClose={() => {
+          if (createDialogRef.current) createDialogRef.current.returnValue = '';
+          setModalError('');
+        }}
+      >
+        <div className="crm-dialog-header">
+          <h1 id="create-staff-title">Add Staff Member</h1>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-label="Close Add Staff Member dialog"
+            onClick={closeCreateModal}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="crm-dialog-body">
+          {modalError && (
+            <div role="alert" className="alert alert-error">
+              {modalError}
+            </div>
+          )}
+
+          <form onSubmit={handleCreateUser} noValidate>
+            <div className="form-group">
+              <label htmlFor="staff-name">
+                Full Name <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id="staff-name"
+                name="name"
+                type="text"
+                placeholder="e.g., Vikram Desai"
+                className="form-control"
+                autoFocus
+                required
+                value={createForm.name}
+                onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))}
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="staff-email">
+                Email Address <span aria-hidden="true">*</span>
+              </label>
+              <input
+                id="staff-email"
+                name="email"
+                type="email"
+                placeholder="e.g., vikram.sales@freshmart.local"
+                className="form-control"
+                autoComplete="off"
+                required
+                value={createForm.email}
+                onChange={(e) => setCreateForm((p) => ({ ...p, email: e.target.value }))}
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="staff-password">
+                Initial Password (min 8 characters) <span aria-hidden="true">*</span>
+              </label>
+              <div className="password-row">
+                <input
+                  id="staff-password"
+                  name="password"
+                  type={showCreatePassword ? 'text' : 'password'}
+                  placeholder="Enter a strong password"
+                  className="form-control"
+                  autoComplete="new-password"
+                  required
+                  value={createForm.password}
+                  onChange={(e) => setCreateForm((p) => ({ ...p, password: e.target.value }))}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ minBlockSize: '44px', flexShrink: 0 }}
+                  aria-pressed={showCreatePassword}
+                  aria-label={showCreatePassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowCreatePassword((prev) => !prev)}
+                >
+                  {showCreatePassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="staff-role">Role</label>
+              <select
+                id="staff-role"
+                name="role"
+                className="form-control"
+                value={createForm.role}
+                onChange={(e) => setCreateForm((p) => ({ ...p, role: e.target.value }))}
+              >
+                <option value="SALES_STAFF">Sales Staff</option>
+                <option value="ADMIN">Admin</option>
+              </select>
+            </div>
+
+            <div className="crm-dialog-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={closeCreateModal}
+                disabled={creating}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn" disabled={creating}>
+                {creating ? 'Creating Account...' : 'Create Staff Account'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+
+      {/* Deactivation Confirmation Native Accessible Modal */}
+      <dialog
+        ref={confirmDialogRef}
+        className="crm-dialog"
+        aria-labelledby="confirm-deactivate-title"
+        closedby="closerequest"
+        onClose={() => {
+          if (confirmDialogRef.current) confirmDialogRef.current.returnValue = '';
+          setPendingDeactivate(null);
+        }}
+      >
+        <div className="crm-dialog-header">
+          <h1 id="confirm-deactivate-title">Confirm Account Deactivation</h1>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            aria-label="Close confirmation dialog"
+            onClick={closeDeactivateModal}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="crm-dialog-body">
+          <p style={{ marginTop: 0 }}>
+            Are you sure you want to deactivate{' '}
+            <strong>{pendingDeactivate?.name}</strong>?
+          </p>
+          <p className="meta-text" style={{ marginBottom: 0 }}>
+            They will immediately lose CRM login access. Existing assigned leads will remain
+            attributed to them until reassigned by an Admin.
+          </p>
+
+          <div className="crm-dialog-footer">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              autoFocus
+              onClick={closeDeactivateModal}
+            >
+              Cancel
+            </button>
+            <button type="button" className="btn btn-danger" onClick={confirmDeactivate}>
+              Confirm Deactivate
+            </button>
+          </div>
+        </div>
+      </dialog>
     </DashboardShell>
   );
 }
