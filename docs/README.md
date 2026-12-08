@@ -22,7 +22,7 @@ This `docs/` folder contains the complete specification, architecture, database 
 | :--- | :--- |
 | **Database ER Diagram** | [ER-Diagram.png](./diagrams/ER-Diagram.png) · [ER-Diagram.svg](./diagrams/ER-Diagram.svg) · [ER-Diagram.mmd](./diagrams/ER-Diagram.mmd) |
 | **System Architecture Diagram** | [Architecture-Diagram.png](./diagrams/Architecture-Diagram.png) · [Architecture-Diagram.svg](./diagrams/Architecture-Diagram.svg) · [Architecture-Diagram.mmd](./diagrams/Architecture-Diagram.mmd) |
-| **Test & Build Screenshot Capture Guide** | [docs/evidence/README.md](./evidence/README.md) |
+| **Test & Build Evidence Screenshots** | [backend-test-results.png](./evidence/backend-test-results.png) · [full-stack-e2e-results.png](./evidence/full-stack-e2e-results.png) · [production-build-results.png](./evidence/production-build-results.png) · [Capture Guide](./evidence/README.md) |
 | **Website Demo Screenshots (8 screens)** | [01-public-homepage.png](./screenshots/01-public-homepage.png) · [02-customer-enquiry-form.png](./screenshots/02-customer-enquiry-form.png) · [03-staff-login-page.png](./screenshots/03-staff-login-page.png) · [04-admin-dashboard.png](./screenshots/04-admin-dashboard.png) · [05-notification-dropdown.png](./screenshots/05-notification-dropdown.png) · [06-lead-details-page.png](./screenshots/06-lead-details-page.png) · [07-staff-management-page.png](./screenshots/07-staff-management-page.png) · [08-sales-staff-dashboard.png](./screenshots/08-sales-staff-dashboard.png) |
 
 ---
@@ -37,4 +37,4 @@ This `docs/` folder contains the complete specification, architecture, database 
 | **RBAC & Data Isolation** | `ADMIN` (global leads, staff CRUD/soft-delete, assignments, customer removal) vs. `SALES_STAFF` (assigned leads only) enforced at Express middleware + service + notification layers. |
 | **Relational Schema & Seeds** | PostgreSQL 17 + Prisma 6.19.3 across 5 tables (`users`, `leads`, `enquiries`, `lead_stage_history`, `notifications`), 3 SQL migrations, and idempotent `seed.js`. |
 | **Public Pages (SSR/SSG)** | Homepage `/` rendered via SSR (`force-dynamic`), `/enquiry` rendered via SSG with SEO metadata and `robots.js`. |
-| **Automated Tests & Build** | 10 suites / 61 passing tests (`95.48%` stmt / `100%` fn coverage), 7/7 E2E checks (`scripts/e2e-verify.js`), and Next.js production build. |
+| **Automated Tests & Build** | 10 suites / 61 passing tests (`95.00%` stmt / `100%` fn coverage), 7/7 E2E checks (`scripts/e2e-verify.js`), and Next.js production build. |

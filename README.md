@@ -305,12 +305,12 @@ npm.cmd start
 
 ## Actual Verified Test Results & Coverage
 
-- **Backend Automated Suite (`npm.cmd run test:coverage`)**:
-  - **10 / 10 test suites passed**, **61 / 61 tests passed**, `0` failures, `0` skipped.
-  - **Coverage**: `95.48%` Statements | `85.23%` Branches | `100%` Functions | `95.64%` Lines.
-- **Full-Stack E2E (`node scripts/e2e-verify.js`)**:
+- **Backend Automated Suite (`npm.cmd run test:coverage`)** — [backend-test-results.png](./docs/evidence/backend-test-results.png):
+  - **10 / 10 test suites passed**, **61 / 61 tests passed**, `0` failures, `0` skipped (`52.021s` runtime).
+  - **Coverage**: `95.00%` Statements | `83.55%` Branches | `100%` Functions | `95.14%` Lines.
+- **Full-Stack E2E (`node scripts/e2e-verify.js`)** — [full-stack-e2e-results.png](./docs/evidence/full-stack-e2e-results.png):
   - **7 / 7 check blocks passed**: HTTP security headers & SSR/SSG HTML, public enquiry proxy & Admin notification, notification role isolation, assignment & latest-enquiry sorting + repeat enquiry, per-user unread badge scoping, Sales Staff follow-up/stage alerts + `403` RBAC guards, and customer soft removal + notification redaction + returning customer restoration.
-- **Frontend Production Build (`npm.cmd run build`)**: Exited `0` cleanly (`/` dynamic SSR, `/enquiry` static SSG, `/login`, `/dashboard*`, `/api/*`).
+- **Frontend Production Build (`npm.cmd run build`)** — [production-build-results.png](./docs/evidence/production-build-results.png): Exited `0` cleanly (`/` dynamic SSR, `/enquiry` static SSG, `/login`, `/dashboard*`, `/api/*`).
 
 ---
 

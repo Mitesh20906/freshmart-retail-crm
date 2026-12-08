@@ -23,7 +23,7 @@
 All automated tests execute strictly against the isolated `retail_crm_test` database (`assertTestDatabase()` guard in [backend/tests/setup.js](../backend/tests/setup.js)) and leave `retail_crm_dev` untouched.
 
 ### 14.1 Backend Jest Suite (`cd backend && npm.cmd run test:coverage`)
-- **Result**: **10 / 10 test suites passed**, **61 / 61 tests passed**, **0 failures**, **0 skipped**.
+- **Result**: **10 / 10 test suites passed**, **61 / 61 tests passed**, **0 failures**, **0 skipped** (`52.021s` runtime).
 - **Suites Executed**:
   1. `tests/unit/normalize.test.js`
   2. `tests/unit/envAndJwt.test.js`
@@ -36,10 +36,10 @@ All automated tests execute strictly against the isolated `retail_crm_test` data
   9. `tests/integration/pipeline.test.js`
   10. `tests/integration/customerRemovalAndNotifications.test.js`
 - **Code Coverage (`All files`)**:
-  - **Statements**: `95.48%`
-  - **Branches**: `85.23%`
+  - **Statements**: `95.00%`
+  - **Branches**: `83.55%`
   - **Functions**: `100.00%`
-  - **Lines**: `95.64%`
+  - **Lines**: `95.14%`
 
 ### 14.2 Full-Stack End-to-End Verification (`node scripts/e2e-verify.js`)
 - **Result**: **7 / 7 check blocks passed** against `next start` (`port 3001`) + Express backend (`retail_crm_test`):
@@ -54,8 +54,10 @@ All automated tests execute strictly against the isolated `retail_crm_test` data
 ### 14.3 Frontend Production Build (`cd frontend && npm.cmd run build`)
 - **Result**: Exited `0` cleanly (`/` dynamic SSR, `/enquiry` static SSG, `/login`, `/dashboard`, `/dashboard/leads/[id]`, `/dashboard/users`, `/api/public/enquiries`, `/api/crm/[...path]`, `/api/session/*`).
 
-### 14.4 Evidence Screenshot Limitation
-Because automated CLI verification runs in headless PowerShell subshells without an interactive desktop terminal window, terminal PNG screenshots cannot be captured automatically without desktop disruption. Exact manual capture instructions for `backend-test-results.png`, `full-stack-e2e-results.png`, and `production-build-results.png` are provided in [docs/evidence/README.md](./evidence/README.md).
+### 14.4 Verified Terminal Evidence Screenshots
+- [backend-test-results.png](./evidence/backend-test-results.png) (`10/10` suites, `61/61` tests, `95.00%` statements / `83.55%` branches / `100%` functions / `95.14%` lines, `52.021s`)
+- [full-stack-e2e-results.png](./evidence/full-stack-e2e-results.png) (`7/7` full-stack E2E checks passed)
+- [production-build-results.png](./evidence/production-build-results.png) (`next build` succeeded cleanly)
 
 ---
 
@@ -72,7 +74,7 @@ Because automated CLI verification runs in headless PowerShell subshells without
 | **Automated tests & seed data** | 10 Jest suites (61 tests), 7/7 E2E script, idempotent `backend/prisma/seed.js` | `backend/tests/*`, `backend/prisma/seed.js`, `scripts/e2e-verify.js` | `npm.cmd run test:coverage` (61/61 pass), `node scripts/e2e-verify.js` (7/7 pass) | Complete |
 | **SSR or SSG for public pages** | `/` rendered via **SSR** (`force-dynamic`); `/enquiry` rendered via **SSG** (`○ Static`) with SEO metadata & `robots.js` | `frontend/src/app/page.js`, `frontend/src/app/enquiry/page.js`, `frontend/src/app/robots.js` | `npm.cmd run build`, `scripts/e2e-verify.js` Check 1 | Complete |
 | **Deliverable: ER diagram image** | Exported ER diagram PNG/SVG + editable Mermaid source | `docs/diagrams/ER-Diagram.png`, `.svg`, `.mmd` | Verified visually via image inspection | Complete |
-| **Deliverable: Test-run screenshot** | Verified automated metrics logged; manual desktop terminal screenshot guide documented | `docs/evidence/README.md` | Manual capture pending on host desktop terminal | Pending manual capture |
+| **Deliverable: Test-run screenshot** | Genuine PowerShell screenshots of Jest coverage, E2E checks, and Next.js build | `docs/evidence/backend-test-results.png`, `full-stack-e2e-results.png`, `production-build-results.png` | Captured and verified readable cleanly | Complete |
 | **Deliverable: GitHub repository link** | Clean local Git history ready; push intentionally deferred pending user approval | Repository root + `.gitignore` | Local Git commit verified clean | Pending user push approval |
 
 ---
@@ -111,6 +113,6 @@ Dependency versions (`prisma@6.19.3`, `@prisma/client@6.19.3`, `jest@^30.5.2`) w
 - [x] **Database ER Diagram**: `docs/diagrams/ER-Diagram.png`, `.svg`, `.mmd` verified readable and matching Prisma schema + migrations.
 - [x] **System Architecture Diagram**: `docs/diagrams/Architecture-Diagram.png`, `.svg`, `.mmd` verified readable.
 - [x] **Website Screenshots (8 Demo Screens)**: Captured from isolated test environment with fictional data in `docs/screenshots/`.
-- [x] **All Core & Extended Tests Passing**: 61/61 backend tests (10/10 suites, `95.48%` statements / `100%` functions), 7/7 E2E checks, and Next.js production build verified.
-- [ ] **Manual Terminal Test Screenshots**: Capture `backend-test-results.png`, `full-stack-e2e-results.png`, and `production-build-results.png` into `docs/evidence/` per [docs/evidence/README.md](./evidence/README.md).
+- [x] **All Core & Extended Tests Passing**: 61/61 backend tests (10/10 suites, `95.00%` statements / `83.55%` branches / `100%` functions / `95.14%` lines in `52.021s`), 7/7 E2E checks, and Next.js production build verified.
+- [x] **Terminal Test & Build Screenshots**: Genuine screenshots verified in `docs/evidence/` ([backend-test-results.png](./evidence/backend-test-results.png), [full-stack-e2e-results.png](./evidence/full-stack-e2e-results.png), [production-build-results.png](./evidence/production-build-results.png)).
 - [ ] **GitHub Repository Creation & Push**: Pending user approval before creating remote GitHub repository, pushing commits, and submitting link to portal.
